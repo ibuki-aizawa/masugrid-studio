@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!-- お客様の様式をよそへ送れないように、通信先をこのサイトだけに限る -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Masugrid Studio</title>
+<meta name="description" content="お客様の Excel の様式から、Masugrid のテーマを作る OSS です。様式はブラウザーの中だけで扱い、送信しません。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23fff' stroke='%2316324a' stroke-width='2'/%3E%3Cpath d='M16 1v30M1 16h30' stroke='%2316324a' stroke-width='2'/%3E%3Crect x='17' y='17' width='13' height='13' fill='%23d03a2b'/%3E%3C/svg%3E">
+<script src="mode.js"></script>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <h1 class="logo" aria-label="Masugrid Studio"><span aria-hidden="true"><b>M</b><b>a</b><b>s</b><b>u</b><b>g</b><b>r</b><b>i</b><b>d</b></span><i aria-hidden="true">Studio</i></h1>
+    <nav class="top-nav" aria-label="関連するページ">
+      <a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>
+      <a href="https://github.com/ibuki-aizawa/masugrid-studio">GitHub</a>
+    </nav>
+    <button type="button" class="mode" id="mode" hidden></button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <p class="lead">お客様の Excel の様式から、Masugrid のテーマを作ります。様式はこのブラウザーの中だけで扱い、どこにも送りません。</p>
+    <div class="open">
+      <button type="button" class="button primary" id="open">様式を開く</button>
+      <button type="button" class="link" id="example">見本の様式に戻す</button>
+      <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <p class="file" id="file" role="status"></p>
+    </div>
+  </div>
+
+  <div class="steps" id="steps" role="tablist" aria-label="手順"></div>
+  <div class="bench">
+    <section class="panel view" aria-label="紙面">
+      <div class="tabs" id="tabs" role="tablist" aria-label="シート"></div>
+      <div class="bar" id="bar"></div>
+      <div class="stages" id="stages"></div>
+    </section>
+    <section class="panel side" id="side" role="tabpanel" aria-label="設定"></section>
+  </div>
+  <noscript><p class="error">JavaScript が必要です。</p></noscript>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Masugrid Studio は Apache License 2.0 のオープンソースです。使っているライブラリの著作権表示は<a href="licenses.txt">ライセンス一覧</a>にあります。見本の様式の会社と人は架空です。</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,79 @@
+// ページを作る。node scripts/build.ts で dist/ に出す。--single <ファイル> を付けると、1枚の HTML にまとめる。
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { build, type BuildOptions } from "esbuild";
+
+const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
+const root = join(import.meta.dirname, "..");
+const single = process.argv.indexOf("--single");
+const options: BuildOptions = {
+  absWorkingDir: root, bundle: true, minify: true, write: false, legalComments: "none", charset: "utf8",
+  target: ["es2023", "safari16.4"], loader: { ".xlsx": "binary" }, metafile: true, logLevel: "warning",
+};
+const [main, mode, css] = await Promise.all([
+  build({ ...options, entryPoints: ["web/main.ts"], format: "esm" }),
+  build({ ...options, entryPoints: ["masugrid/web/mode.ts"], format: "iife" }),
+  build({ ...options, entryPoints: ["web/style.css"] }),
+]);
+const text = (r: { outputFiles?: { text: string }[] }) => r.outputFiles![0]!.text;
+const html = await readFile(join(root, "web/index.html"), "utf8");
+/** 置き換えた文字列の $ を特別扱いさせない */
+const swap = (s: string, from: string | RegExp, to: string) => {
+  const next = s.replace(from, () => to);
+  if (next === s) throw new Error(`index.html に ${from} がありません`);
+  return next;
+};
+const licenses = await licenseText();
+
+if (single > 0) {
+  const inline = (js: string) => js.replaceAll("</script", "<\\/script");
+  let page = swap(html, /<!-- お客様の様式を[^]*?form-action 'none'">\n/, "");
+  page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="お客様の Excel の様式から、Masugrid のテーマ一式（theme.yaml と template.xlsx）を作る画面の試作です。様式を開き、差し込むところと見出しや表の見た目を直し、元の様式と見比べて書き出します。">`);
+  page = swap(page, '<script src="mode.js"></script>', `<script>${inline(text(mode))}</script>`);
+  page = swap(page, '<link rel="stylesheet" href="style.css">', `<style>${text(css)}</style>`);
+  page = swap(page, '<script type="module" src="main.js"></script>', `<script type="module">${inline(text(main))}</script>`);
+  page = swap(page, 'ライブラリの著作権表示は<a href="licenses.txt">ライセンス一覧</a>にあります', "ライブラリの著作権表示は、このページの下にあります");
+  page = swap(page, "</footer>", `<details class="wrap"><summary>ライセンス一覧</summary><pre class="code">${licenses.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</pre></details>\n</footer>`);
+  await writeFile(process.argv[single + 1]!, page);
+} else {
+  const dist = join(root, "dist");
+  await rm(dist, { recursive: true, force: true });
+  await mkdir(dist);
+  let page = html;
+  for (const [name, r] of [["main.js", main], ["mode.js", mode], ["style.css", css]] as const) {
+    await writeFile(join(dist, name), text(r));
+    page = swap(page, `"${name}"`, `"${name}?v=${createHash("sha256").update(text(r)).digest("hex").slice(0, 10)}"`); // 更新したら読み直させる
+  }
+  await writeFile(join(dist, "index.html"), page);
+  await writeFile(join(dist, "licenses.txt"), licenses);
+}
+
+/** まとめた JavaScript に入ったライブラリの、著作権表示を集める */
+async function licenseText(): Promise<string> {
+  const dirs = new Set<string>();
+  for (const file of Object.keys(main.metafile!.inputs)) {
+    const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(file);
+    if (m) dirs.add(m[1]!);
+  }
+  const parts = new Map<string, string>([["Masugrid", await readFile(join(root, "masugrid/LICENSE"), "utf8")]]);
+  for (const dir of dirs) {
+    const at = join(root, dir), names = await readdir(at);
+    const pkg = JSON.parse(await readFile(join(at, "package.json"), "utf8")) as { name: string; version: string; license?: string; licenses?: { type: string }[] };
+    const files = names.filter((f) => /^(licen[cs]e|copying|notice)/i.test(f) && !/\.(js|ts)$/i.test(f));
+    const texts = await Promise.all(files.map((f) => readFile(join(at, f), "utf8")));
+    if (!texts.length) {
+      // 文面が付いていないものは MIT だけを受け付け、README の著作権表示を使う
+      const readme = names.find((f) => /^readme/i.test(f));
+      const notice = readme && /^\s*(Copyright .+|(?:MIT )?©.+)$/im.exec(await readFile(join(at, readme), "utf8"))?.[1];
+      if ((pkg.license ?? pkg.licenses?.[0]?.type) !== "MIT" || !notice) throw new Error(`${pkg.name} の著作権表示が見つかりません`);
+      texts.push(`${notice.trim()}\n\n${MIT}`);
+    }
+    parts.set(`${pkg.name} ${pkg.version}`, texts.map((t) => t.trim()).join("\n\n"));
+  }
+  return [...parts].sort(([a], [b]) => a.localeCompare(b)).map(([name, body]) => `${name}\n${"-".repeat(name.length)}\n${body.trim()}\n`).join("\n\n");
+}

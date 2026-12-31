@@ -1,0 +1,25 @@
+{
+  "name": "masugrid-studio",
+  "private": true,
+  "description": "お客様の Excel の様式から、Masugrid のテーマを作る",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "puppeteer": "^25.19.0",
+    "typescript": "^7.1.2"
+  }
+}

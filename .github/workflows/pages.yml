@@ -1,0 +1,50 @@
+# 型とテストを確かめ、ページを GitHub Pages に公開する。
+# リポジトリの Settings > Pages で、Source を「GitHub Actions」にすると公開も動く。それまでは確かめるだけ。
+name: GitHub Pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: ibuki-aizawa/masugrid
+          path: masugrid
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            masugrid/package-lock.json
+      - run: npm ci && npm ci --prefix masugrid
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.repository.has_pages)
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
