@@ -2,6 +2,7 @@
 // 当たらないこともあるので、結果はすべて画面から直せる形(Plan)にする。
 import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range } from "./read.ts";
 import { keyOf, normalize, used } from "./keys.ts";
+import type { Part } from "./parts.ts";
 import { guessLook, type Look } from "./style.ts";
 
 /** テーマ一式を作るための決めごと。画面で直せるのは、この中身だけ */
@@ -18,10 +19,20 @@ export interface Plan {
   /** 見本の原稿に入れる値。様式に書かれていた文字を使う */
   samples: Record<string, string>;
   look: Look;
+  /** 画面で足した部品と、様式から動かした部品。あとのものほど上に重なる */
+  parts: Part[];
+  /** 消したか、部品にして動かした、様式のマスや図形の itemId */
+  gone: string[];
+  /** 表紙の印刷範囲。シートの番号から引く。なければ、紙1ページ分 */
+  area: Record<number, { rows: number; cols: number }>;
+  /** もとにしたテーマの設定。画面で直さないところは、このまま書き出す */
+  base?: Record<string, unknown>;
+  /** ページの上と下に印刷する文字。様式を取り込んだときは、様式のものを使う */
+  bars?: Record<"header" | "footer", Record<"left" | "center" | "right", string>>;
 }
 
 /** 文字を差し込めるもの。マス(結合を含む)か、テキストボックス */
-export interface Item { id: string; sheet: number; text: string; formula?: string; range?: Range; shape?: number; empty: boolean }
+export interface Item { id: string; sheet: number; text: string; formula?: string; range?: Range; shape?: number; picture?: number; empty: boolean }
 export const itemId = (sheet: number, what: Range | number) => (typeof what === "number" ? `${sheet}/box${what}` : `${sheet}/${what.row},${what.col}`);
 
 /** 結合をまとめたマスを、上の行から順に並べる */
@@ -36,7 +47,7 @@ export function blocks(s: FormSheet, rows = s.rowPx.length): { range: Range; tex
 }
 
 /** 画面で選べるもの。空のマスは、結合されているか罫線で囲まれているものだけ */
-export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame">, sheet: number): Item[] {
+export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame" | "gone">, sheet: number): Item[] {
   const s = form.sheets[sheet];
   if (!s || (sheet !== plan.cover && sheet !== plan.body)) return [];
   const rows = sheet === plan.cover ? s.rowPx.length : plan.frame;
@@ -45,7 +56,8 @@ export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame">, 
     ...blocks(s, rows).filter((b) => b.text || b.formula !== undefined || b.range.cols > 1 || boxed(s, b.range))
       .map((b): Item => ({ id: itemId(sheet, b.range), sheet, text: b.text, formula: b.formula, range: b.range, empty: !b.text && b.formula === undefined })),
     ...s.shapes.flatMap((x, i): Item[] => (x.plain && x.text && !isWatermark(x) && x.y < bottom ? [{ id: itemId(sheet, i), sheet, text: x.text, shape: i, empty: false }] : [])),
-  ];
+    ...s.pictures.flatMap((p, i): Item[] => (p.row < rows ? [{ id: `${sheet}/pic${i}`, sheet, text: "", picture: i, empty: false }] : [])),
+  ].filter((i) => !plan.gone.includes(i.id));
 }
 function boxed(s: FormSheet, r: Range): boolean {
   const e = edges(s, r);
@@ -55,7 +67,7 @@ function boxed(s: FormSheet, r: Range): boolean {
 export function guess(form: Form, name: string): Plan {
   const cover = guessCover(form);
   const { body, frame } = guessBody(form, cover);
-  const plan: Plan = { name, cover, body, frame, left: 1, right: 1, texts: {}, samples: {}, look: guessLook(form, cover, body, frame) };
+  const plan: Plan = { name, cover, body, frame, left: 1, right: 1, texts: {}, samples: {}, look: guessLook(form, cover, body, frame), parts: [], gone: [], area: {} };
   if (body >= 0) plan.left = guessLeft(form.sheets[body]!, frame);
   guessTexts(form, plan);
   return plan;

@@ -33,15 +33,22 @@ export const select = (options: [string, string][], value: string, change: (v: s
   el.value = value;
   return el;
 };
-export function stepper(label: string, value: number, [min, max]: [number, number], change: (v: number) => void, by = 1): HTMLElement {
+export function stepper(label: string, value: number, range: [number, number] | (() => [number, number]), change: (v: number) => void, by = 1): HTMLElement {
   let now = value;
   const out = h("output", {}, String(value));
-  const move = (d: number) => () => { const next = Math.min(max, Math.max(min, now + d)); if (next !== now) { now = next; out.textContent = String(now); change(now); } };
+  const move = (d: number) => () => { const [min, max] = typeof range === "function" ? range() : range, next = Math.min(max, Math.max(min, now + d)); if (next !== now) { now = next; out.textContent = String(now); change(now); } };
   return h("div", { className: "row", role: "group", "aria-label": label }, h("label", {}, label),
     h("span", { className: "step" }, h("button", { type: "button", "aria-label": `${label}を減らす`, onclick: move(-by) }, "−"), out, h("button", { type: "button", "aria-label": `${label}を増やす`, onclick: move(by) }, "+")));
 }
 export const color = (label: string, value: string, change: (v: string) => void): HTMLElement =>
   field(label, h("input", { type: "color", value: `#${value.toLowerCase()}`, onchange: (e: Event) => change((e.target as HTMLInputElement).value.slice(1).toUpperCase()) }), true);
+/** 並んだ中から1つを選ぶボタン */
+export function seg<T>(label: string, list: readonly (readonly [string, T])[], value: T, change: (v: T) => void): HTMLElement {
+  const buttons = list.map(([name, v]) => h("button", { type: "button", "aria-pressed": String(v === value), onclick: () => { buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(list[i]![1] === v))); change(v); } }, name));
+  return h("span", { className: "seg", role: "group", "aria-label": label }, buttons);
+}
+/** 見出しの横に、選ぶボタンを置いた行 */
+export const segRow = <T>(label: string, list: readonly (readonly [string, T])[], value: T, change: (v: T) => void): HTMLElement => h("div", { className: "row" }, h("label", {}, label), seg(label, list, value, change));
 /** なしにもできる色 */
 export function maybeColor(label: string, value: string | null, change: (v: string | null) => void): HTMLElement {
   const row = color(label, value ?? "DDEBF7", change);

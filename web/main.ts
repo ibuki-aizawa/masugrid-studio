@@ -7,64 +7,152 @@ import { readSheets } from "../masugrid/web/preview.ts";
 import { build, placeholders, TEMPLATE, type Kit } from "../src/build.ts";
 import { blocks, guess, guessLeft, guessTexts, items, type Item, type Plan } from "../src/guess.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
-import { readForm, starts, type Form, type FormSheet, type Range } from "../src/read.ts";
+import { areaOf, clamp, framed, freeSpot, lift, partId, type Box, type ImagePart, type Part } from "../src/parts.ts";
+import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
+import { frameParts, mainColor, recolor, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { guessLook, headingLook, rowAt, tableLook, type Column } from "../src/style.ts";
-import { check, color, field, h, maybeColor, select, stepper } from "./dom.ts";
-import { paper, stage, sum } from "./draw.ts";
+import { compose, partName, type Composed } from "./compose.ts";
+import { check, color, field, h, maybeColor, seg, segRow, select, stepper } from "./dom.ts";
+import { onPage, paper, stage } from "./draw.ts";
+import { dragging, overlay } from "./editor.ts";
+import { chips, FONTS, place, readImage, style, textPanel, type Ctx } from "./parts.ts";
 import { save } from "./save.ts";
 import example from "../examples/form.xlsx";
+import corporate from "../themes/corporate-blue.yaml";
+import formal from "../themes/formal.yaml";
+import minimal from "../themes/minimal.yaml";
+import modern from "../themes/modern.yaml";
 
 const $ = (id: string) => document.getElementById(id)!;
-const STEPS = ["差し込み", "見出しと表", "見比べる", "書き出す"];
-type Pick = "h1" | "h2" | "h3" | "table";
+type StepId = "cover" | "looks" | "compare" | "output";
+interface Step { id: StepId; label: string; todo: string; can: string }
+/** 手順と、その説明。はじめから作るときは、見比べる相手がないので3つになる */
+const steps = (): Step[] => {
+  const own = Boolean(plan.base), touch = matchMedia("(pointer: coarse)").matches;
+  const move = touch ? "押して選んでから、指で動かします。右下の角で大きさを変えます。" : "ドラッグで動かし、右下の角で大きさを変えます。";
+  return [
+    { id: "cover", label: "表紙と枠", ...(own
+      ? { todo: "表紙に載せるものと、置き場所を決めます。要るなら、毎ページの上に付く枠も作ります。", can: `${move}文字、項目、ロゴ、押印欄、四角、線を足したり消したりでき、文字と色も変えられます。` }
+      : { todo: "文書ごとに変わる文字を選び、差し込む項目に変えます。見当は付けてあるので、違うところを直します。", can: `${move}文字、ロゴ、押印欄などを足したり、消したりもできます。` }) },
+    { id: "looks", label: "見出しと表", ...(own
+      ? { todo: "本文の見た目を決めます。まず基調の色を選ぶと、全体の色がそろいます。", can: "フォント、見出し1から3、表、変更履歴、目次、ヘッダーとフッターを変えられます。紙面にすぐ出ます。" }
+      : { todo: "様式から読み取った見出しと表の見た目を確かめ、違うところを直します。", can: "「様式から選ぶ」を押すと、紙面の見出しや表を手本にできます。色やフォントを自分で選ぶこともできます。" }) },
+    ...(own ? [] : [{ id: "compare" as const, label: "見比べる", todo: "元の様式と、できた Excel を見比べます。", can: "写せなかったところは、一覧に出ます。前の手順に戻れば、いつでも直せます。" }]),
+    { id: "output", label: "書き出す", todo: "テーマに名前を付けて、保存します。", can: "見本の原稿を書き換えて、自分の文書でどう見えるかを試せます。直したくなったら、前の手順に戻れます。" },
+  ];
+};
+type Sample = "h1" | "h2" | "h3" | "table";
 
 let form: Form, plan: Plan;
-let step = 0, sheet = 0, shown = 0, after = true, zoom = 1;
-let now: string | undefined; // 選んでいる項目
-let pick: Pick | undefined; // 様式から見た目を選んでいる途中
+let step: StepId = "cover", sheet = 0, shown = 0, after = true, zoom = 1;
+let now: string | undefined; // 選んでいる部品か項目
+let pick: Sample | undefined; // 様式から見た目を選んでいる途中
 let manual: Record<string, string | null> = {}; // 画面で直した差し込み。見当を付け直しても残す。null は元の文字のまま
 let own: string | undefined; // 直した見本の原稿
 let result: { kit: Kit; xlsx: Uint8Array; sheets: TemplateSheet[]; warnings: string[] } | undefined;
-let error = "";
+let error = "", source = "";
 
-// ---- 様式を開く
+// ---- 入口
+
+const YAML: Record<string, string> = { "corporate-blue": corporate, formal, minimal, modern };
+const starts_ = STARTS.map((s): Start => ({ ...s, yaml: YAML[s.id] }));
+let side: Orientation = "portrait";
+
+function drawHome(): void {
+  const again = $("again");
+  again.hidden = !plan;
+  if (plan) again.replaceChildren(h("p", {}, `作りかけの「${plan.name}」があります。新しく始めると、作りかけは消えます。`), h("button", { type: "button", className: "button primary", onclick: () => go(true) }, "作りかけに戻る"));
+  $("side-of").replaceChildren(h("span", {}, "用紙"), seg("用紙の向き", [["縦", "portrait"], ["横", "landscape"]] as const, side, (v) => { side = v; drawHome(); }));
+  void Promise.all(starts_.map(async (s) => {
+    const { form, plan } = await scratch(s, side), view = compose(form, plan, 0);
+    view.el.classList.remove("sheet-grid");
+    const thumb = h("span", { className: "thumb", "aria-hidden": "true" }, view.el);
+    thumb.style.aspectRatio = `${view.width} / ${view.height}`;
+    new ResizeObserver(() => { view.el.style.transform = `scale(${thumb.clientWidth / view.width})`; }).observe(thumb);
+    return h("li", {}, h("button", { type: "button", onclick: () => void begin(s) }, thumb, h("strong", {}, s.name), h("small", {}, s.note)));
+  })).then((list) => $("starts").replaceChildren(...list));
+}
+function go(work: boolean): void {
+  $("home").hidden = work; $("work").hidden = !work;
+  if (work) draw(); else drawHome();
+  scrollTo(0, 0);
+}
+async function begin(s: Start): Promise<void> {
+  ({ form, plan } = await scratch(s, side));
+  source = s.id === "blank" ? "白紙から作っています" : `${s.name} をもとに作っています`;
+  start();
+}
+/** 新しい様式か、新しい出発点で始める */
+function start(): void {
+  manual = {}; own = now = pick = result = undefined; step = "cover"; shown = 0; after = true; error = "";
+  sheet = Math.max(0, plan.cover >= 0 ? plan.cover : plan.body);
+  undo.length = redo.length = 0; last = snap();
+  go(true);
+  void make();
+}
 
 async function open(name: string, data: Uint8Array): Promise<void> {
+  const say = (text: string) => { $("file").textContent = $("work").hidden ? "" : text; $("refused").textContent = $("work").hidden ? text : ""; };
   try {
     const next = readForm(data);
     if (!next.sheets.some((s) => s.cells.size || s.shapes.length)) throw new SpecError("文字の入ったシートがありません");
-    form = next;
-    plan = guess(form, name);
+    const first = guess(next, name);
+    form = next; plan = first;
   } catch (e) {
     if (!(e instanceof SpecError)) console.error(e);
-    $("file").textContent = `${name} を開けません。${e instanceof SpecError ? e.message : "パスワードの付いた Excel や、古い .xls ではないか確かめてください"}`;
+    say(`${name} を開けません。${e instanceof SpecError ? e.message : "パスワードの付いた Excel や、古い .xls ではないか確かめてください"}`);
     return;
   }
-  $("file").textContent = data === SAMPLE ? "見本の様式（架空の会社）を開いています" : `${name}.xlsx を開いています`;
-  manual = {}; own = now = pick = result = undefined; step = 0; shown = 0; after = true;
-  sheet = Math.max(0, plan.cover >= 0 ? plan.cover : plan.body);
-  draw();
-  await make();
+  say("");
+  source = data === SAMPLE ? "見本の様式（架空の会社）を取り込みました" : `${name}.xlsx を取り込みました`;
+  start();
 }
 const SAMPLE = example as unknown as Uint8Array;
 
 async function pickFile(file: File | undefined): Promise<void> {
   if (!file) return;
-  if (!/\.xls[xm]$/i.test(file.name)) { $("file").textContent = `${file.name} は開けません。.xlsx を選んでください`; return; }
+  if (!/\.xls[xm]$/i.test(file.name)) { $($("work").hidden ? "refused" : "file").textContent = `${file.name} は開けません。.xlsx を選んでください`; return; }
   await open(file.name.replace(/\.xls[xm]$/i, ""), new Uint8Array(await file.arrayBuffer()));
+}
+
+// ---- 元に戻す
+
+interface Snap { form: Form; plan: Plan; manual: typeof manual; own: string | undefined }
+/** 画像の中身は写さずに、決めごとを写す */
+const copy = <T>(v: T): T => (v instanceof Uint8Array || typeof v !== "object" || v === null ? v : Array.isArray(v) ? v.map(copy) as T : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) as T);
+const snap = (): Snap => ({ form, plan: copy(plan), manual: { ...manual }, own });
+const undo: Snap[] = [], redo: Snap[] = [];
+let last: Snap, recorded = 0;
+/** 直す前の形を覚える。続けて直している間は、1回にまとめる */
+function record(alone: boolean): void {
+  const t = Date.now();
+  if (alone || t - recorded > 700) { undo.push(last); if (undo.length > 100) undo.shift(); }
+  recorded = t; last = snap(); redo.length = 0;
+}
+function back(from: Snap[], to: Snap[]): void {
+  const s = from.pop();
+  if (!s) return;
+  to.push(last); last = s; recorded = 0;
+  ({ form, own } = s); plan = copy(s.plan); manual = { ...s.manual };
+  if (now?.startsWith("p") && !plan.parts.some((p) => p.id === now)) now = undefined;
+  draw(); later();
 }
 
 // ---- 作り直す
 
-let timer = 0, turn = 0;
+let timer = 0, count = 0;
 /** 直したあとに呼ぶ。続けて直している間は待つ */
 function changed(redraw = false): void {
-  if (redraw) draw();
+  record(redraw);
+  if (redraw) draw(); else if (step === "cover") drawView();
+  later();
+}
+function later(): void {
   clearTimeout(timer);
   timer = setTimeout(() => void make(), 250) as unknown as number;
 }
 async function make(): Promise<void> {
-  const mine = ++turn;
+  const mine = ++count;
   try {
     const kit = build(form, plan);
     const warnings: string[] = [];
@@ -76,11 +164,11 @@ async function make(): Promise<void> {
         throw new SpecError(`${path} は、この画面では使えません`);
       },
     });
-    if (mine !== turn) return;
+    if (mine !== count) return;
     result = { kit, xlsx, sheets: readSheets(xlsx), warnings };
     error = "";
   } catch (e) {
-    if (mine !== turn) return;
+    if (mine !== count) return;
     if (!(e instanceof Error) || e.name === "TypeError") console.error(e);
     result = undefined;
     error = e instanceof Error ? e.message : String(e);
@@ -110,11 +198,18 @@ function tabs(box: HTMLElement, list: { label: string; note?: string }[], at: nu
   box.scrollLeft = left;
 }
 function drawSteps(): void {
-  tabs($("steps"), STEPS.map((label, i) => ({ label: `${i + 1} ${label}` })), step, (i) => {
-    if (i === 1 && step !== 1) shown = Math.max(0, (result?.sheets ?? []).findIndex((x) => ![plan.cover >= 0 && result?.sheets[0]?.name, plan.look.history.label, plan.look.toc.label].includes(x.name))); // 見出しと表は、本文を見ながら直す
-    else if (i !== step) shown = 0;
-    step = i; pick = undefined; draw();
+  const list = steps(), i = list.findIndex((x) => x.id === step), at = list[i]!;
+  tabs($("steps"), list.map(({ label }, n) => ({ label: `${n + 1} ${label}` })), i, (n) => {
+    const to = list[n]!.id;
+    if (to === "looks" && step !== "looks") shown = Math.max(0, (result?.sheets ?? []).findIndex((x, i) => !(i === 0 && plan.cover >= 0) && ![plan.look.history.label, plan.look.toc.label].includes(x.name))); // 見出しと表は、本文を見ながら直す
+    else if (to !== step) shown = 0;
+    step = to; pick = undefined; draw();
   });
+  const next = list[i + 1];
+  $("guide").replaceChildren(
+    h("dl", {}, h("dt", {}, "すること"), h("dd", {}, at.todo), h("dt", {}, "できること"), h("dd", {}, at.can)),
+    ...(next ? [h("button", { type: "button", className: "button", onclick: () => { ($("steps").children[i + 1] as HTMLElement).click(); $("steps").scrollIntoView({ block: "nearest" }); } }, `次は「${next.label}」`)] : []));
+  $("source").textContent = source;
 }
 
 const role = (i: number) => (i === plan.cover ? "表紙" : i === plan.body ? "ページ枠" : undefined);
@@ -133,22 +228,28 @@ function pairs(): Pair[] {
   ].filter((p) => p.before >= 0 && p.after >= 0);
 }
 
+let onView = "";
 function drawView(): void {
+  if (dragging()) return; // 動かし終えたら、必ず描き直す
   const stages = $("stages"), bar = $("bar"), old = stages.querySelector(".stage");
-  const [top, left] = [old?.scrollTop ?? 0, old?.scrollLeft ?? 0];
+  const at = step === "cover" || pick ? `cover ${sheet}` : `${step} ${shown}`, same = at === onView; // 同じ紙面を描き直すときだけ、見ていた場所を保つ
+  onView = at;
+  const [top, left] = same ? [old?.scrollTop ?? 0, old?.scrollLeft ?? 0] : [0, 0];
+  const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".spot[data-id]");
   bar.className = pick ? "bar is-picking" : "bar";
   const say = (text: string) => h("p", {}, text);
-  const size = h("span", { className: "seg", role: "group", "aria-label": "表示の大きさ" }, ([["全体", 1], ["中", 1.7], ["大", 2.8]] as const).map(([label, z]) =>
-    h("button", { type: "button", "aria-pressed": String(zoom === z), onclick: () => { zoom = z; drawView(); } }, label)));
+  const size = seg("表示の大きさ", [["全体", 1], ["中", 1.7], ["大", 2.8]] as const, zoom as 1, (z) => { zoom = z; drawView(); });
+  const history = h("span", { className: "seg", role: "group", "aria-label": "やり直し" },
+    h("button", { type: "button", disabled: !undo.length, onclick: () => back(undo, redo) }, "元に戻す"), h("button", { type: "button", disabled: !redo.length, onclick: () => back(redo, undo) }, "やり直す"));
   let views: { title?: string; el: HTMLElement }[] = [];
 
-  if (step === 0 || pick) {
-    tabs($("tabs"), form.sheets.map((s, i) => ({ label: s.name, note: role(i) })), sheet, (i) => { sheet = i; now = undefined; draw(); });
-    views = [{ el: original(sheet) }];
+  if (step === "cover" || pick) {
+    tabs($("tabs"), form.sheets.map((s, i) => ({ label: s.name, note: plan.base ? (role(i) ? undefined : "なし") : role(i) })), sheet, (i) => { sheet = i; now = undefined; draw(); });
+    views = [{ el: pick || !role(sheet) ? original(sheet) : editing() }];
     bar.replaceChildren(...(pick
       ? [say(pick === "table" ? "表の見出しの行を、1マス押してください" : `見出し${pick[1]}の手本にする文字を押してください`), h("button", { type: "button", className: "button", onclick: () => { pick = undefined; draw(); } }, "やめる")]
-      : [say(role(sheet) ? "点線のマスを押すと、差し込む項目を選べます" : "このシートは雛形に入りません。見た目の手本としてだけ使います"), size]));
-  } else if (step === 2) {
+      : [history, size, !role(sheet) && say(plan.base ? "いまは付けない設定です" : "このシートは雛形に入りません。見た目の手本としてだけ使います")].filter((x) => x !== false)));
+  } else if (step === "compare") {
     const list = pairs();
     shown = Math.min(shown, Math.max(0, list.length - 1));
     tabs($("tabs"), list, shown, (i) => { shown = i; drawView(); });
@@ -156,48 +257,67 @@ function drawView(): void {
     const wide = matchMedia("(min-width: 1500px)").matches;
     const both = p && [{ title: "元の様式", el: original(p.before) }, { title: "できた Excel", el: made(p.after) }];
     views = !both ? [] : wide ? both : [both[after ? 1 : 0]!];
-    bar.replaceChildren(wide || !p ? say("左が元の様式、右ができた Excel") : h("span", { className: "seg", role: "group", "aria-label": "見比べる" }, ["元の様式", "できた Excel"].map((label, i) =>
-      h("button", { type: "button", "aria-pressed": String(after === (i === 1)), onclick: () => { after = i === 1; drawView(); } }, label))), size);
+    bar.replaceChildren(wide || !p ? say("左が元の様式、右ができた Excel") : seg("見比べる", [["元の様式", false], ["できた Excel", true]] as const, after as true, (v) => { after = v; drawView(); }), size);
   } else {
     const list = result?.sheets ?? [];
     shown = Math.min(shown, Math.max(0, list.length - 1));
     tabs($("tabs"), list.map((s) => ({ label: s.name })), shown, (i) => { shown = i; drawView(); });
     views = list[shown] ? [{ el: made(shown) }] : [];
-    bar.replaceChildren(say("見本の原稿を、作ったテーマで変換した Excel"), size);
+    bar.replaceChildren(...(step === "looks" ? [history] : [say("見本の原稿を、作ったテーマで変換した Excel")]), size);
   }
   stages.className = views.length > 1 ? "stages is-pair" : "stages";
   stages.replaceChildren(...(views.length ? views.map(({ title, el }) => h("figure", {}, title && views.length > 1 && h("figcaption", {}, title), el)) : [h("p", { className: error ? "wait error" : "wait" }, error || "作っています")]));
+  for (const s of stages.querySelectorAll(".stage")) s.dispatchEvent(new Event("fit"));
   const box = stages.querySelector(".stage");
   if (box) { box.scrollTop = top; box.scrollLeft = left; }
+  if (held && now) stages.querySelector<HTMLElement>(`.spot[data-id="${now}"]`)?.focus({ preventScroll: true });
 }
 
 function made(i: number): HTMLElement {
-  const s = result!.sheets[i]!;
+  const s = onPage(result!.sheets[i]!);
   return stage(paper(s), sum(s.colPx), sum(s.rowPx), zoom, `できた Excel の「${s.name}」`);
 }
 
-/** 元の様式。差し込みの段階では、選べるマスと枠の範囲を重ねる */
+/** 元の様式。手本を選ぶ間は、選べるマスを重ねる */
 function original(i: number): HTMLElement {
-  const s = form.sheets[i]!, el = paper(s);
+  const s = onPage(form.sheets[i]!), el = paper(s);
   const xs = starts(s.colPx), ys = starts(s.rowPx);
-  const area = (r: Range) => ({ left: xs[r.col]!, top: ys[r.row]!, width: xs[r.col + r.cols]! - xs[r.col]!, height: ys[r.row + r.rows]! - ys[r.row]! });
-  const spot = (box: { left: number; top: number; width: number; height: number }, name: string, className: string, act: () => void, ...kids: (Node | false)[]) => {
-    const b = h("button", { type: "button", className: `spot ${className}`, "aria-label": name, onclick: act }, ...kids);
-    Object.assign(b.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  if (pick) for (const { text, range: r } of blocks(s)) {
+    if (!text.trim()) continue;
+    const b = h("button", { type: "button", className: "spot", "aria-label": text, onclick: () => take(s, r) });
+    Object.assign(b.style, { left: `${xs[r.col]}px`, top: `${ys[r.row]}px`, width: `${xs[r.col + r.cols]! - xs[r.col]!}px`, height: `${ys[r.row + r.rows]! - ys[r.row]!}px` });
     el.append(b);
-  };
-  if (pick) {
-    for (const b of blocks(s)) if (b.text.trim()) spot(area(b.range), b.text, "", () => take(s, b.range));
-  } else if (step === 0) {
-    if (i === plan.body) guides(el, s, xs, ys);
-    for (const item of items(form, plan, i)) {
-      const text = plan.texts[item.id], keys = used(text ?? item.text);
-      const x = item.shape === undefined ? area(item.range!) : { left: s.shapes[item.shape]!.x, top: s.shapes[item.shape]!.y, width: s.shapes[item.shape]!.width, height: s.shapes[item.shape]!.height };
-      spot(x, `${item.text || "空のマス"}${keys.length ? `。差し込み: ${keys.map(labelOf).join("、")}` : ""}`, `${keys.length || text !== undefined ? "is-set" : ""} ${item.id === now ? "is-now" : ""}`, () => choose(item.id),
-        keys.length > 0 && h("b", {}, keys.map(labelOf).join("・")));
-    }
   }
   return stage(el, xs.at(-1)!, ys.at(-1)!, zoom, `元の様式の「${s.name}」`);
+}
+
+let view: Composed;
+/** 部品を置ける高さ。ページ枠では、枠の下の端まで */
+const limit = () => (sheet === plan.body ? starts(view.sheet.rowPx)[plan.frame]! : view.height);
+/** 表紙とページ枠の編集画面 */
+function editing(): HTMLElement {
+  view = compose(form, plan, sheet);
+  if (sheet === plan.body) guides(view.el, view.sheet, starts(view.sheet.colPx), starts(view.sheet.rowPx));
+  overlay(view, {
+    now, flagged: result?.kit.lost ?? [], height: limit(), choose,
+    part: (id) => plan.parts.find((p) => p.id === id) ?? lift(form, plan, id),
+    move: (id, box: Box) => { Object.assign(partOf(id), box); changed(true); },
+    remove, settled: drawView,
+  });
+  return stage(view.el, view.width, view.height, zoom, `「${view.sheet.name}」の編集`, true);
+}
+/** 部品。様式にもとからあるものなら、部品に置き換える */
+function partOf(id: string): Part {
+  let p = plan.parts.find((x) => x.id === id);
+  if (!p) { p = lift(form, plan, id)!; plan.gone.push(id); plan.parts.push(p); }
+  now = p.id;
+  return p;
+}
+function remove(id: string): void {
+  const i = plan.parts.findIndex((p) => p.id === id);
+  if (i >= 0) plan.parts.splice(i, 1); else plan.gone.push(id);
+  now = undefined;
+  changed(true);
 }
 function guides(el: HTMLElement, s: FormSheet, xs: number[], ys: number[]): void {
   const y = ys[plan.frame]!, l = xs[plan.left]!, r = xs[xs.length - 1 - plan.right]!;
@@ -211,7 +331,12 @@ function guides(el: HTMLElement, s: FormSheet, xs: number[], ys: number[]): void
 function choose(id: string | undefined): void {
   now = id;
   draw();
-  if (id && matchMedia("(max-width: 960px)").matches) $("side").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const spot = id && $("stages").querySelector<HTMLElement>(`.spot[data-id="${id}"]`), box = spot && spot.closest(".stage");
+  if (!spot || !box) return;
+  spot.focus({ preventScroll: true });
+  const [a, b] = [spot.getBoundingClientRect(), box.getBoundingClientRect()];
+  if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - Math.max(12, (b.height - a.height) / 2);
+  if (matchMedia("(max-width: 960px)").matches && $("side").getBoundingClientRect().top > innerHeight * 0.75) $("bar").scrollIntoView({ block: "start", behavior: "smooth" });
 }
 function take(s: FormSheet, r: Range): void {
   const { look } = plan;
@@ -233,7 +358,7 @@ function drawError(): void {
 }
 function drawSide(): void {
   const side = $("side"), open = [...side.querySelectorAll("details[open]")].map((d) => (d as HTMLElement).dataset.name);
-  side.replaceChildren(...[inserts, looks, compare, output][step]!());
+  side.replaceChildren(...{ cover: inserts, looks, compare, output }[step]());
   for (const d of side.querySelectorAll("details")) if (open.includes(d.dataset.name)) d.open = true;
   drawError();
 }
@@ -241,14 +366,102 @@ const part = (...kids: Parameters<typeof h>[2][]): HTMLElement => h("div", {}, .
 const fold = (name: string, title: string, note: string | undefined, ...kids: Parameters<typeof h>[2][]): HTMLElement =>
   h("details", { "data-name": name }, h("summary", {}, h("span", {}, title, note && h("span", { className: "found" }, ` ${note}`))), ...kids);
 
-/** 1 差し込み */
-function inserts(): HTMLElement[] {
-  const s = form.sheets[sheet]!;
-  const all = items(form, plan, sheet);
-  const item = all.find((i) => i.id === now);
-  if (item) return [editor(item)];
+// 1 表紙と枠
 
-  const roles = select([["cover", "表紙"], ["body", "ページ枠（毎ページの上に付く部分）"], ["", "雛形に入れない"]], sheet === plan.cover ? "cover" : sheet === plan.body ? "body" : "", (v) => {
+/** 選んでいるものの、直せるところ */
+function selected(): HTMLElement[] | undefined {
+  if (!now) return undefined;
+  const item = items(form, plan, sheet).find((i) => i.id === now), part = plan.parts.find((p) => p.id === now) ?? (item && lift(form, plan, now));
+  if (!part) return undefined;
+  const c: Ctx = {
+    step: gridStep(view.sheet), width: view.width, height: limit(),
+    change: (panel) => { if (item && !plan.parts.includes(part)) { plan.gone.push(item.id); plan.parts.push(part); now = part.id; } changed(panel); },
+    pickImage: (p) => chooseImage((data) => { p.height = (p.width * data.height) / data.width; p.data = data.data; p.ext = data.ext; Object.assign(p, clamp(p, view.width, limit())); c.change(true); }),
+  };
+  const lost = result?.kit.lost.includes(part.id);
+  const plainBox = part.kind === "image" || (part.kind === "text" && !part.text.trim());
+  const order = (to: "push" | "unshift") => { plan.parts.splice(plan.parts.indexOf(part), 1); plan.parts[to](part); changed(true); };
+  return [
+    h("div", {}, h("div", { className: "title" }, h("h2", {}, partName(part)), h("button", { type: "button", className: "link", onclick: () => choose(undefined) }, "一覧に戻る")),
+      lost && h("p", { className: "error" }, "ほかの文字と重なっているか、紙の外に出ているので、Excel に入りません。動かすか、小さくしてください"),
+      h("div", { className: "row" },
+        h("button", { type: "button", className: "button", onclick: () => remove(now!) }, "消す"),
+        h("button", { type: "button", className: "button", onclick: () => {
+          const { from: _, ...rest } = copy(part), step = gridStep(view.sheet);
+          const next = { ...rest, id: partId() } as Part;
+          Object.assign(next, clamp({ ...next, x: next.x + step.x, y: next.y + next.height }, view.width, limit()));
+          plan.parts.push(next); now = next.id; changed(true);
+        } }, "複製"),
+        !item && plainBox && [h("button", { type: "button", className: "button", onclick: () => order("push") }, "前に出す"), h("button", { type: "button", className: "button", onclick: () => order("unshift") }, "後ろに送る")],
+        part.from && !item && h("button", { type: "button", className: "button", onclick: () => { plan.parts.splice(plan.parts.indexOf(part), 1); plan.gone = plan.gone.filter((id) => id !== part.from); now = part.from; changed(true); } }, "取り込んだ形に戻す"))),
+    ...(item && item.picture === undefined ? [editor(item)] : part.kind === "text" ? textPanel(part, c) : []),
+    ...style(part, c).filter((x) => x !== false),
+    place(part, c),
+  ];
+}
+
+const image = $("image") as HTMLInputElement;
+let onImage: (data: Pick<ImagePart, "data" | "ext" | "width" | "height"> & { name: string }) => void;
+function chooseImage(done: typeof onImage): void { onImage = done; image.click(); }
+image.addEventListener("change", () => {
+  const file = image.files?.[0];
+  image.value = "";
+  if (file) readImage(file).then((data) => onImage({ ...data, name: file.name.replace(/\.[^.]+$/, "") }), () => { error = `${file.name} は、画像として読めません`; drawError(); error = ""; });
+});
+
+type Adding = "text" | "key" | "image" | "stamps" | "box" | "line";
+/** 部品を足す。空いているところを探して置く */
+function add(kind: Adding): void {
+  if (kind === "image") return chooseImage(({ data, ext, width, height, name }) => { const k = Math.min(1, 200 / width, 100 / height); put({ kind, data, ext, alt: name }, width * k, height * k); });
+  const { look } = plan, edge = { line: look.table.line, color: look.table.lineColor }, font = { size: look.size, color: look.color }, plainText = { kind: "text" as const, h: "left" as const, v: "center" as const, fill: null, border: {}, font };
+  if (kind === "text") return put({ ...plainText, text: "文字を入力" }, 200, 40);
+  if (kind === "box") return put({ ...plainText, text: "", border: framed("box", edge) }, 200, 100);
+  if (kind === "line") return put({ ...plainText, text: "", border: framed("bottom", edge) }, 300, 20);
+  if (kind === "stamps") { const { id: _, sheet: __, x: ___, y: ____, width, height, ...rest } = stampPart(look, { x: 0, y: 0, width: 240, height: 100 }, ["承認", "審査", "作成"]); return put(rest, width, height); }
+  const taken = placeholders(form, plan), key = ["title", "document_id", "version", "date", "author", ...KEYS.map((k) => k.key)].find((k) => !taken.includes(k)) ?? "title";
+  put({ ...plainText, text: `{{${key}}}`, border: framed("box", edge), label: { text: labelOf(key), width: 100, font: { size: 9, color: look.table.headColor }, fill: look.table.headFill } }, 300, 40);
+}
+type Blank<T> = T extends Part ? Omit<T, "id" | "sheet" | keyof Box> : never;
+function put(part: Blank<Part>, width: number, height: number): void {
+  const step = gridStep(view.sheet), fit = (v: number, by: number) => (part.kind === "image" ? v : Math.max(1, Math.round(v / by)) * by), bottom = limit();
+  const size = { width: Math.min(fit(width, step.x), view.width), height: Math.min(fit(height, step.y), bottom) };
+  const p = { ...part, id: partId(), sheet, ...freeSpot(size, view.spots.filter((s) => !s.hollow).map((s) => s.box), view.sheet, bottom) } as Part;
+  plan.parts.push(p);
+  record(true); later();
+  choose(p.id);
+}
+
+function inserts(): HTMLElement[] {
+  const s = form.sheets[sheet]!, all = role(sheet) ? items(form, plan, sheet) : [];
+  const chosen = role(sheet) && selected();
+  if (chosen) return chosen;
+  const out: HTMLElement[] = [];
+
+  if (role(sheet)) out.push(part(h("h2", {}, "部品を足す"), h("p", { className: "hint" }, "足したあとに、置き場所と中身を直せます"), h("div", { className: "adds" },
+    ([["text", "文字", "いつも同じ文字"], ["key", "項目", "文書ごとに変わる値"], ["image", "ロゴ", "画像のファイル"], ["stamps", "押印欄", "承認、審査など"], ["box", "四角", "枠や色の帯"], ["line", "線", "区切りの線"]] as const).map(([kind, name, note]) =>
+      h("button", { type: "button", onclick: () => add(kind) }, h("strong", {}, name), h("small", {}, note))))));
+
+  if (role(sheet)) {
+    const own = plan.parts.filter((p) => p.sheet === sheet), lost = result?.kit.lost ?? [];
+    const set = all.filter((i) => plan.texts[i.id] !== undefined || used(i.text).length), rest = all.filter((i) => !set.includes(i) && (i.text || i.picture !== undefined));
+    const row = (id: string, name: string, note: string) => h("li", {}, h("button", { type: "button", onclick: () => choose(id) }, h("span", {}, name), h("em", {}, note)));
+    const line = (i: Item) => row(i.id, i.picture !== undefined ? "画像" : i.text.replace(/\s+/g, " ") || "空のマス", used(plan.texts[i.id] ?? i.text).map(labelOf).join("・") || (plan.texts[i.id] !== undefined ? "書き換え" : ""));
+    const parts = own.map((p) => row(p.id, partName(p), lost.includes(p.id) ? "入りません" : p.from ? "動かした" : ""));
+    out.push(part(h("h2", {}, plan.base ? `置いてあるもの ${own.length} 個` : `差し込むところと、足したもの ${set.length + own.length} か所`), set.length + own.length ? h("ul", { className: "list" }, set.map(line), parts) : h("p", { className: "hint" }, plan.base ? "まだ何もありません" : "紙面のマスを押して、差し込む項目を選んでください")));
+    if (rest.length) out.push(fold("rest", "そのまま残すもの", `${rest.length} か所`, h("ul", { className: "list" }, rest.map(line))));
+  }
+  out.push(...(plan.base ? papers() : [roles(s)]));
+  if (sheet === plan.cover) out.push(range());
+  const keys = [...new Set(["title", ...placeholders(form, plan)])];
+  out.push(fold("values", "見本に入れる値", `${keys.length} 項目`, h("p", { className: "hint" }, "紙面で試すための値です。実際の文書では、Markdown の先頭（front matter）に書きます"), h("div", { className: "values" }, keys.flatMap((k) => [
+    h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
+    h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; changed(); } }),
+  ]))));
+  return out;
+}
+/** 取り込んだ様式の、シートの使い方 */
+function roles(s: FormSheet): HTMLElement {
+  const use = select([["cover", "表紙"], ["body", "ページ枠（毎ページの上に付く部分）"], ["", "雛形に入れない"]], sheet === plan.cover ? "cover" : sheet === plan.body ? "body" : "", (v) => {
     if (plan.cover === sheet) plan.cover = -1;
     if (plan.body === sheet) { plan.body = -1; plan.frame = 0; }
     if (v === "cover") plan.cover = sheet;
@@ -256,24 +469,36 @@ function inserts(): HTMLElement[] {
     plan.look = { ...guessLook(form, plan.cover, plan.body, plan.frame) };
     again();
   });
-  const out = [part(field(`「${s.name}」の使い方`, roles),
-    sheet === plan.body && [
-      stepper("枠の行数", plan.frame, [0, Math.min(40, s.rowPx.length - 1)], (v) => { plan.frame = v; again(); }),
-      stepper("本文の左の空き", plan.left, [0, 20], (v) => { plan.left = v; changed(); drawView(); }),
-      stepper("本文の右の空き", plan.right, [0, 20], (v) => { plan.right = v; changed(); drawView(); }),
-    ])];
-  if (role(sheet)) {
-    const set = all.filter((i) => plan.texts[i.id] !== undefined || used(i.text).length), rest = all.filter((i) => !set.includes(i) && i.text);
-    const line = (i: Item) => h("li", {}, h("button", { type: "button", onclick: () => choose(i.id) }, h("span", {}, i.text.replace(/\s+/g, " ") || "空のマス"), h("em", {}, used(plan.texts[i.id] ?? i.text).map(labelOf).join("・") || (plan.texts[i.id] !== undefined ? "書き換え" : ""))));
-    out.push(part(h("h2", {}, `差し込むところ ${set.length} か所`), set.length ? h("ul", { className: "list" }, set.map(line)) : h("p", { className: "hint" }, "紙面のマスを押して、差し込む項目を選んでください")));
-    if (rest.length) out.push(fold("rest", "そのまま残す文字", `${rest.length} か所`, h("ul", { className: "list" }, rest.map(line))));
-  }
-  const keys = [...new Set(["title", ...placeholders(form, plan)])];
-  out.push(part(h("h2", {}, "見本に入れる値"), h("p", { className: "hint" }, "実際の文書では、Markdown の先頭（front matter）に書く項目です"), h("div", { className: "values" }, keys.flatMap((k) => [
-    h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
-    h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; changed(); } }),
-  ]))));
-  return out;
+  return part(h("h2", {}, "シートの使い方"), field(`「${s.name}」は`, use), sheet === plan.body && [stepper("枠の行数", plan.frame, [0, Math.min(40, s.rowPx.length - 1)], (v) => { plan.frame = v; again(); }), gaps()]);
+}
+const gaps = () => [
+  stepper("本文の左の空き", plan.left, [0, 20], (v) => { plan.left = v; changed(); }),
+  stepper("本文の右の空き", plan.right, [0, 20], (v) => { plan.right = v; changed(); }),
+];
+/** はじめから作るときの、用紙と、表紙とページ枠の有無 */
+function papers(): HTMLElement[] {
+  const cover = sheet === 0, orientation = form.sheets[0]!.orientation;
+  return [part(h("h2", {}, cover ? "表紙" : "ページ枠"),
+    cover ? check("表紙を付ける", plan.cover === 0, (v) => { plan.cover = v ? 0 : -1; now = undefined; changed(true); }) : [
+      h("p", { className: "hint" }, "文書名や文書番号を、毎ページの上に枠で入れます。付けないときは、ヘッダーに小さく印刷します"),
+      check("ページ枠を付ける", plan.body === 1, (v) => {
+        plan.body = v ? 1 : -1; now = undefined;
+        if (v && !plan.parts.some((p) => p.sheet === 1)) { const f = frameParts(plan.look, 1, form.sheets[1]!.colPx.length); plan.frame = f.frame; plan.parts.push(...f.parts); }
+        if (plan.bars) plan.bars.header = v ? { left: "", center: "", right: "" } : { left: "{{title}} {{subtitle}}", center: "", right: "{{document_id}}" };
+        if (v && !plan.frame) plan.frame = 3;
+        changed(true);
+      }),
+      plan.body === 1 && [stepper("枠の高さ（行）", plan.frame, [1, 15], (v) => { plan.frame = v; changed(); }), gaps()],
+    ],
+    segRow("用紙の向き", [["縦", "portrait"], ["横", "landscape"]] as const, orientation, (v) => { if (v !== form.sheets[0]!.orientation) { form = turn(form, plan, v); changed(true); } }))];
+}
+/** 表紙の印刷範囲 */
+function range(): HTMLElement {
+  const area = areaOf(form, plan, sheet), auto = !plan.area[sheet];
+  const set = (over: Partial<typeof area>) => { plan.area[sheet] = { ...areaOf(form, plan, sheet), ...over }; const fresh = !$("side").querySelector("#auto"); changed(fresh); };
+  return part(h("h2", {}, "印刷範囲"), h("p", { className: "hint" }, auto ? "紙の1ページ分に合わせてあります。中身が少なくても、下まで紙面を取ります" : "この大きさまで紙面を取り、1ページに収めて印刷します"),
+    stepper("縦（行）", area.rows, [5, 300], (rows) => set({ rows })), stepper("横（列）", area.cols, [5, 150], (cols) => set({ cols })),
+    !auto && h("div", { className: "row" }, h("button", { type: "button", className: "button", id: "auto", onclick: () => { delete plan.area[sheet]; changed(true); } }, "1ページ分に戻す")));
 }
 /** 使うシートや枠の行数が変わったので、差し込みの見当を付け直す */
 function again(): void {
@@ -287,15 +512,11 @@ function again(): void {
 function editor(item: Item): HTMLElement {
   const text = plan.texts[item.id] ?? item.text;
   const set = (v: string) => { if (v === item.text) delete plan.texts[item.id]; else plan.texts[item.id] = v; manual[item.id] = v === item.text ? null : v; };
-  const input = h("textarea", { value: text, rows: Math.min(6, text.split("\n").length + 1), oninput: () => { set(input.value); drawView(); changed(); } });
-  const chips = KEYS.map(({ key, label }) => h("button", {
-    type: "button", "aria-pressed": String(used(text).includes(key)),
-    onclick: () => { if (item.text.trim() && !item.text.includes("\n") && !used(item.text).length) plan.samples[key] ||= item.text.trim(); set(`{{${key}}}`); changed(true); },
-  }, label));
+  const input = h("textarea", { value: text, rows: Math.min(6, text.split("\n").length + 1), oninput: () => { set(input.value); changed(); } });
   return part(
-    h("div", { className: "title" }, h("h2", {}, item.shape === undefined ? "選んだマス" : "選んだテキストボックス"), h("button", { type: "button", className: "link", onclick: () => choose(undefined) }, "一覧に戻る")),
+    h("h2", {}, "差し込む項目"),
     h("p", { className: "hint" }, item.text ? `元の文字: ${item.text.replace(/\n/g, " / ")}` : "元は空のマスです", item.formula !== undefined && `（数式 =${item.formula}）`),
-    h("div", { className: "chips", role: "group", "aria-label": "差し込む項目" }, chips),
+    chips(text, (key) => { if (item.text.trim() && !item.text.includes("\n") && !used(item.text).length) plan.samples[key] ||= item.text.trim(); set(`{{${key}}}`); changed(true); }),
     field("入る文字", input),
     h("p", { className: "hint" }, "「第{{version}}版」のように、文字と混ぜて書けます。項目の名前は自由に増やせます"),
     h("div", { className: "row" }, h("button", { type: "button", className: "button", onclick: () => { set(item.text); changed(true); } }, "元の文字に戻す"), h("button", { type: "button", className: "button", onclick: () => { set(""); changed(true); } }, "空にする")),
@@ -304,14 +525,19 @@ function editor(item: Item): HTMLElement {
 
 /** 2 見出しと表 */
 const LINES: [string, string][] = [["", "なし"], ["hair", "極細"], ["thin", "細い"], ["medium", "中くらい"], ["thick", "太い"], ["double", "二重"], ["dotted", "点線"]];
-const FONTS = ["ＭＳ ゴシック", "ＭＳ Ｐゴシック", "ＭＳ 明朝", "ＭＳ Ｐ明朝", "游ゴシック", "游明朝", "メイリオ", "Meiryo UI", "BIZ UDゴシック", "BIZ UDPゴシック"];
-const from = (what: Pick) => h("button", { type: "button", className: "button", onclick: () => { pick = what; if (sheet === plan.cover) sheet = Math.max(0, plan.body); draw(); $("bar").scrollIntoView({ block: "nearest" }); } }, "様式から選ぶ");
-const seen = (ok: boolean) => (ok ? "様式から読み取り済み" : "様式に見つからず、仮の形");
+/** 基調の色の見本 */
+const COLORS: [string, string][] = [["1F3864", "紺"], ["1F5FB0", "青"], ["17645A", "深い緑"], ["7A1F2B", "えんじ"], ["4B2E83", "紫"], ["8A4B14", "茶"], ["262626", "墨"]];
+const from = (what: Sample) => !plan.base && h("button", { type: "button", className: "button", onclick: () => { pick = what; if (sheet === plan.cover) sheet = Math.max(0, plan.body); draw(); $("bar").scrollIntoView({ block: "nearest" }); } }, "様式から選ぶ");
+const seen = (ok: boolean) => (plan.base ? undefined : ok ? "様式から読み取り済み" : "様式に見つからず、仮の形");
 
 function looks(): HTMLElement[] {
   const { look } = plan;
   const line = (label: string, value: string | null, change: (v: string) => void, none = true) => field(label, select(none ? LINES : LINES.slice(1), value ?? "", change, { className: "half" }), true);
+  const bars = plan.bars;
   return [
+    part(h("h2", {}, "基調の色"), h("p", { className: "hint" }, "章の見出しの色です。同じ系統の色も、表紙と一緒に変わります"),
+      h("div", { className: "colors", role: "group", "aria-label": "基調の色の見本" }, COLORS.map(([c, name]) => { const b = h("button", { type: "button", "aria-label": name, title: name, "aria-pressed": String(mainColor(plan) === c), onclick: () => { recolor(plan, c); changed(true); } }); b.style.background = `#${c}`; return b; })),
+      color("ほかの色", mainColor(plan), (v) => { recolor(plan, v); changed(true); })),
     part(h("h2", {}, "本文"),
       field("フォント", select([...new Set([look.font, ...FONTS])].map((f) => [f, f]), look.font, (v) => { look.font = v; changed(); })),
       stepper("文字の大きさ", look.size, [8, 14], (v) => { look.size = v; changed(); }, 0.5),
@@ -347,6 +573,9 @@ function looks(): HTMLElement[] {
     fold("toc", "目次", look.toc.use ? "付ける" : "付けない",
       check("目次のシートを付ける", look.toc.use, (v) => { look.toc.use = v; changed(true); }),
       look.toc.use && field("シートの名前", h("input", { value: look.toc.label, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) look.toc.label = v; changed(); } }))),
+    ...(bars ? [fold("bars", "ヘッダーとフッター", undefined, h("p", { className: "hint" }, "印刷したときに、紙の上と下に出ます。この画面の紙面には出ません。{{title}} のような項目と、ページ番号の {{page}}、総ページ数の {{pages}} が使えます"),
+      ([["header", "上"], ["footer", "下"]] as const).map(([bar, name]) => ([["left", "左"], ["center", "中央"], ["right", "右"]] as const).map(([at, where]) =>
+        field(`${name}の${where}`, h("input", { value: bars[bar][at], className: "half", oninput: (e: Event) => { bars[bar][at] = (e.target as HTMLInputElement).value; changed(); } }), true))))] : []),
   ];
 }
 const FIELDS: [string, string][] = [["no", "通し番号"], ["version", "版"], ["date", "日付"], ["kind", "区分"], ["place", "箇所"], ["description", "内容"], ["reason", "理由"], ["author", "担当"], ["approver", "承認"], ["reviewer", "確認"]];
@@ -354,7 +583,8 @@ const STANDARD: Column[] = [["版", "version", 4], ["日付", "date", 5], ["担�
 
 function columns(): HTMLElement {
   const { history } = plan.look;
-  const list = (history.columns ??= structuredClone(STANDARD));
+  const list = history.columns;
+  if (!list) return part(h("p", { className: "hint" }, "列は、版、日付、担当、改訂内容の4つです"), h("div", { className: "row" }, h("button", { type: "button", className: "button", onclick: () => { history.columns = structuredClone(STANDARD); changed(true); } }, "列を変える")));
   return part(h("h3", {}, "列"), h("p", { className: "hint" }, "見出し、入れる値、幅（マス）の順です"), h("ul", { className: "columns" }, list.map((c, i) => {
     const free = FIELDS.some(([f]) => f === c.field) ? [] : [[c.field, c.field] as [string, string]];
     return h("li", {},
@@ -402,7 +632,8 @@ function output(): HTMLElement[] {
         put("sample.md", "", () => ["sample.md", own ?? kit!.sample, "text/markdown"]), put("変換した Excel", "", () => [`${base()}-sample.xlsx`, result!.xlsx, XLSX]))),
     part(h("h2", {}, "使い方"), h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。コマンドでは、次のように使います。"),
       h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base()) ? `"${base()}/theme.yaml"` : `${base()}/theme.yaml`}`),
-      plan.look.history.use && h("p", { className: "hint" }, "変更履歴の列を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")),
+      plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")),
+    (kit?.notes.length ?? 0) > 0 && Boolean(plan.base) ? part(h("h2", {}, "気を付けるところ"), h("ul", { className: "notes" }, kit!.notes.map((n) => h("li", {}, n)))) : part(h("p", { className: "hint" }, "theme.yaml は見た目の設定、template.xlsx は表紙とページ枠、sample.md は見本の原稿です")),
     fold("yaml", "theme.yaml の中身", undefined, h("pre", { className: "code", tabIndex: 0 }, kit?.theme ?? "")),
     fold("sample", "見本の原稿", own === undefined ? undefined : "直したもの", h("p", { className: "hint" }, "直すと、左の紙面に反映されます。Mermaid の図は、この画面では使えません。"), area,
       own !== undefined && h("button", { type: "button", className: "link", onclick: () => { own = undefined; changed(true); } }, "元の見本に戻す")),
@@ -415,8 +646,16 @@ const picker = $("picker") as HTMLInputElement;
 $("open").addEventListener("click", () => picker.click());
 picker.addEventListener("change", () => { void pickFile(picker.files?.[0]); picker.value = ""; });
 $("example").addEventListener("click", () => void open("画面設計書", SAMPLE));
+$("leave").addEventListener("click", () => go(false));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("is-over"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("is-over"); });
 addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("is-over"); void pickFile(e.dataTransfer?.files[0]); });
-matchMedia("(min-width: 1500px)").addEventListener("change", () => drawView());
-void open("画面設計書", SAMPLE);
+addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || $("work").hidden || (e.target as Element).closest?.("input, textarea")) return;
+  e.preventDefault();
+  if (e.shiftKey) back(redo, undo); else back(undo, redo);
+});
+matchMedia("(min-width: 1500px)").addEventListener("change", () => { if (!$("work").hidden) drawView(); });
+// 狭い画面では、紙面だけを上に残して、下の欄を送れるようにする
+new ResizeObserver(() => { const v = document.querySelector<HTMLElement>(".view")!; v.style.setProperty("--skip", `${-$("stages").offsetTop}px`); }).observe($("bar"));
+drawHome();

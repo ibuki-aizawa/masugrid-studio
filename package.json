@@ -1,7 +1,7 @@
 {
   "name": "masugrid-studio",
   "private": true,
-  "description": "お客様の Excel の様式から、Masugrid のテーマを作る",
+  "description": "Masugrid のテーマを、はじめから、または Excel の様式から画面で作る",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

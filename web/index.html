@@ -7,7 +7,7 @@
 <!-- お客様の様式をよそへ送れないように、通信先をこのサイトだけに限る -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Masugrid Studio</title>
-<meta name="description" content="お客様の Excel の様式から、Masugrid のテーマを作る OSS です。様式はブラウザーの中だけで扱い、送信しません。">
+<meta name="description" content="Masugrid のテーマを画面で作る OSS です。はじめから作ることも、Excel の様式を取り込むこともできます。ファイルはブラウザーの中だけで扱い、送信しません。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23fff' stroke='%2316324a' stroke-width='2'/%3E%3Cpath d='M16 1v30M1 16h30' stroke='%2316324a' stroke-width='2'/%3E%3Crect x='17' y='17' width='13' height='13' fill='%23d03a2b'/%3E%3C/svg%3E">
 <script src="mode.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -16,7 +16,7 @@
 <body>
 <header class="top">
   <div class="wrap top-row">
-    <h1 class="logo" aria-label="Masugrid Studio"><span aria-hidden="true"><b>M</b><b>a</b><b>s</b><b>u</b><b>g</b><b>r</b><b>i</b><b>d</b></span><i aria-hidden="true">Studio</i></h1>
+    <h1 class="logo" aria-label="Masugrid Studio"><span aria-hidden="true"><b>M</b><b>a</b><b>s</b><b>u</b><b>g</b><b>r</b><b>i</b><b>d</b></span><span class="inverse" aria-hidden="true"><b>S</b><b>t</b><b>u</b><b>d</b><b>i</b><b>o</b></span></h1>
     <nav class="top-nav" aria-label="関連するページ">
       <a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>
       <a href="https://github.com/ibuki-aizawa/masugrid-studio">GitHub</a>
@@ -26,24 +26,53 @@
 </header>
 
 <main class="wrap">
-  <div class="intro">
-    <p class="lead">お客様の Excel の様式から、Masugrid のテーマを作ります。様式はこのブラウザーの中だけで扱い、どこにも送りません。</p>
-    <div class="open">
-      <button type="button" class="button primary" id="open">様式を開く</button>
-      <button type="button" class="link" id="example">見本の様式に戻す</button>
-      <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+  <section class="home" id="home">
+    <p class="lead">Markdown から作る Excel 方眼紙の、見た目を決めるテーマを作ります。表紙、見出し、表を画面で直し、ファイルにして保存します。</p>
+    <div class="again" id="again" hidden></div>
+    <section class="panel entry">
+      <div class="entry-head">
+        <h2>はじめから作る</h2>
+        <p>近い形を1つ選びます。文字、色、置き場所は、選んだあとにすべて変えられます。</p>
+        <div id="side-of"></div>
+      </div>
+      <ul class="starts" id="starts"></ul>
+    </section>
+    <section class="panel entry">
+      <div class="entry-head">
+        <h2>様式を取り込む</h2>
+        <p>お客様や会社の Excel の様式（.xlsx）を開くと、表紙、ページ枠、見出しと表の見た目を読み取ります。取り込んだあとも、同じ画面で直せます。</p>
+        <p class="hint">様式はこのブラウザーの中だけで扱い、どこにも送りません。</p>
+      </div>
+      <div class="open">
+        <button type="button" class="button primary" id="open">様式を開く</button>
+        <button type="button" class="button" id="example">見本の様式で試す</button>
+        <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        <p class="refused" id="refused" role="status"></p>
+      </div>
+    </section>
+    <section class="after" aria-label="できあがるもの">
+      <h2>できあがるもの</h2>
+      <p>theme.yaml と template.xlsx の2つです。<a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>やコマンドの Masugrid で原稿と一緒に選ぶと、その見た目の Excel になります。</p>
+    </section>
+  </section>
+
+  <div id="work" hidden>
+    <div class="intro">
+      <button type="button" class="button" id="leave">入口に戻る</button>
+      <p class="file" id="source"></p>
       <p class="file" id="file" role="status"></p>
     </div>
-  </div>
-
-  <div class="steps" id="steps" role="tablist" aria-label="手順"></div>
-  <div class="bench">
-    <section class="panel view" aria-label="紙面">
-      <div class="tabs" id="tabs" role="tablist" aria-label="シート"></div>
-      <div class="bar" id="bar"></div>
-      <div class="stages" id="stages"></div>
-    </section>
-    <section class="panel side" id="side" role="tabpanel" aria-label="設定"></section>
+    <div class="steps" id="steps" role="tablist" aria-label="手順"></div>
+    <div class="guide" id="guide"></div>
+    <div class="bench">
+      <section class="panel view" aria-label="紙面">
+        <div class="tabs" id="tabs" role="tablist" aria-label="シート"></div>
+        <div class="bar" id="bar"></div>
+        <div class="stages" id="stages"></div>
+      </section>
+      <section class="panel side" id="side" role="tabpanel" aria-label="設定"></section>
+    </div>
+    <input type="file" id="image" accept="image/*" hidden>
   </div>
   <noscript><p class="error">JavaScript が必要です。</p></noscript>
 </main>

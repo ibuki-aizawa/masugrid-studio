@@ -13,6 +13,8 @@ export interface Shape {
   x: number; y: number; width: number; height: number;
   text: string; font: Font; h: NonNullable<Style["h"]>; v: NonNullable<Style["v"]>;
   line?: { color: string; width: number }; fill?: string;
+  /** 辺ごとの罫線。line より優先する */
+  border?: Border; rotation?: number;
   /** 四角か、枠のない文字だけの箱なら true。セルに置き換えられる */
   plain: boolean;
 }
@@ -28,6 +30,22 @@ export interface FormSheet extends TemplateSheet {
   lost: { charts: number; images: number; validations: boolean; conditional: boolean; comments: boolean };
 }
 export interface Form { sheets: FormSheet[] }
+
+export const MARGINS = { left: 0.5, right: 0.5, top: 0.8, bottom: 0.7 };
+/** Masugrid が扱う用紙の大きさ(インチ、縦置き) */
+export const PAPERS: Record<number, readonly [number, number]> = { 1: [8.5, 11], 8: [11.69, 16.54], 9: [8.27, 11.69], 12: [10.12, 14.33], 13: [7.17, 10.12] };
+export const sum = (px: number[]) => px.reduce((a, b) => a + b, 0);
+/** いちばん多く使われている大きさ */
+export function common(px: number[]): number | undefined {
+  const n = new Map<number, number>();
+  for (const v of px) if (v > 0) n.set(v, (n.get(v) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+/** 部品を動かすときの1目盛り。マスがそろっていれば1マス、そろっていなければ 10px */
+export const gridStep = (s: Pick<FormSheet, "colPx" | "rowPx">) => {
+  const step = (px: number[]) => (new Set(px).size === 1 && px[0]! >= 8 ? px[0]! : 10);
+  return { x: step(s.colPx), y: step(s.rowPx) };
+};
 
 const EMU = 9525;
 export const cellText = (v: Cell["value"]): string => (typeof v === "string" ? v : v?.map((r) => r.text).join("") ?? "");
