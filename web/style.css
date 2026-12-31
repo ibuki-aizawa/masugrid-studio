@@ -26,9 +26,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .top { background: var(--paper); border-bottom: 1px solid var(--line); }
 .top-row { display: flex; align-items: center; gap: var(--m); padding-block: 12px; }
-.logo { display: flex; font-size: 16px; line-height: 1; }
-.logo span { display: flex; border: 1px solid var(--line); }
-.logo b { width: 16px; height: 24px; display: grid; place-items: center; }
+.logo { border: 1px solid var(--line); font-size: 16px; line-height: 1; }
+.logo span { display: flex; }
+.logo span + span { border-top: 1px solid var(--rule); }
+.logo b { width: 24px; height: 24px; display: grid; place-items: center; }
 .logo b + b { border-left: 1px solid var(--rule); }
 .top-nav { margin-left: auto; display: flex; gap: var(--m); font-size: 14px; }
 .top-nav a { line-height: 40px; text-decoration: none; }
@@ -220,7 +221,7 @@ details[open] summary::after { content: "閉じる"; }
 }
 @media (max-width: 560px) {
   .logo { font-size: 14px; }
-  .logo b { width: 14px; height: 22px; }
+  .logo b { width: 20px; height: 22px; }
   .starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top-row { flex-wrap: wrap; gap: 0 14px; }
   .top-nav { order: 3; width: 100%; margin: 0; }
