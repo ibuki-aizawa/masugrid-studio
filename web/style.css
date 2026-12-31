@@ -30,8 +30,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .logo span { display: flex; border: 1px solid var(--line); }
 .logo b { width: 24px; height: 24px; display: grid; place-items: center; }
 .logo b + b { border-left: 1px solid var(--rule); }
-.logo .inverse { color: #fff; background: #c8372a; border-color: #c8372a; border-left: 0; }
-.logo .inverse b + b { border-color: rgb(255 255 255 / .38); }
 .top-nav { margin-left: auto; display: flex; gap: var(--m); font-size: 14px; }
 .top-nav a { line-height: 40px; text-decoration: none; }
 .top-nav a:hover { text-decoration: underline; }
