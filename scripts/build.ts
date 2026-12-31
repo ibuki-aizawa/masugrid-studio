@@ -31,7 +31,7 @@ const swap = (s: string, from: string | RegExp, to: string) => {
 const licenses = await licenseText();
 
 if (single > 0) {
-  const inline = (js: string) => js.replaceAll("</script", "<\\/script");
+  const inline = (js: string) => js.replaceAll("</script", "<\\/script").replaceAll("\uFFFD", "\\uFFFD");
   let page = swap(html, /<!-- お客様の様式を[^]*?form-action 'none'">\n/, "");
   page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="お客様の Excel の様式から、Masugrid のテーマ一式（theme.yaml と template.xlsx）を作る画面の試作です。様式を開き、差し込むところと見出しや表の見た目を直し、元の様式と見比べて書き出します。">`);
   page = swap(page, '<script src="mode.js"></script>', `<script>${inline(text(mode))}</script>`);
