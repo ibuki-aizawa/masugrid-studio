@@ -6,8 +6,9 @@ import { xlsxName } from "../masugrid/web/filename.ts";
 import { readSheets } from "../masugrid/web/preview.ts";
 import { build, placeholders, TEMPLATE, type Kit } from "../src/build.ts";
 import { blocks, guess, guessLeft, guessTexts, items, type Item, type Plan } from "../src/guess.ts";
+import { fromFile, sound, toFile, type Draft } from "../src/draft.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
-import { areaOf, clamp, framed, freeSpot, lift, partId, type Box, type ImagePart, type Part } from "../src/parts.ts";
+import { areaOf, clamp, framed, freeSpot, lift, partId, skipIds, type Box, type ImagePart, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
 import { frameParts, mainColor, recolor, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { guessLook, headingLook, rowAt, tableLook, type Column } from "../src/style.ts";
@@ -15,6 +16,7 @@ import { compose, partName, type Composed } from "./compose.ts";
 import { check, color, field, h, maybeColor, seg, segRow, select, stepper } from "./dom.ts";
 import { onPage, paper, stage } from "./draw.ts";
 import { dragging, overlay } from "./editor.ts";
+import * as keep from "./keep.ts";
 import { chips, FONTS, place, readImage, style, textPanel, type Ctx } from "./parts.ts";
 import { save } from "./save.ts";
 import example from "../examples/form.xlsx";
@@ -51,6 +53,7 @@ let manual: Record<string, string | null> = {}; // 画面で直した差し込�
 let own: string | undefined; // 直した見本の原稿
 let result: { kit: Kit; xlsx: Uint8Array; sheets: TemplateSheet[]; warnings: string[] } | undefined;
 let error = "", source = "";
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 // ---- 入口
 
@@ -59,10 +62,11 @@ const starts_ = STARTS.map((s): Start => ({ ...s, yaml: YAML[s.id] }));
 let side: Orientation = "portrait";
 
 function drawHome(): void {
-  const again = $("again");
-  again.hidden = !plan;
-  if (plan) again.replaceChildren(h("p", {}, `作りかけの「${plan.name}」があります。新しく始めると、作りかけは消えます。`), h("button", { type: "button", className: "button primary", onclick: () => go(true) }, "作りかけに戻る"));
-  $("side-of").replaceChildren(h("span", {}, "用紙"), seg("用紙の向き", [["縦", "portrait"], ["横", "landscape"]] as const, side, (v) => { side = v; drawHome(); }));
+  void drawKept();
+  drawStarts();
+}
+function drawStarts(): void {
+  $("side-of").replaceChildren(h("span", {}, "用紙"), seg("用紙の向き", [["縦", "portrait"], ["横", "landscape"]] as const, side, (v) => { side = v; drawStarts(); }));
   void Promise.all(starts_.map(async (s) => {
     const { form, plan } = await scratch(s, side), view = compose(form, plan, 0);
     view.el.classList.remove("sheet-grid");
@@ -78,41 +82,172 @@ function go(work: boolean): void {
   scrollTo(0, 0);
 }
 async function begin(s: Start): Promise<void> {
-  ({ form, plan } = await scratch(s, side));
+  const next = await scratch(s, side);
+  await flush();
+  ({ form, plan } = next);
   source = s.id === "blank" ? "白紙から作っています" : `${s.name} をもとに作っています`;
   start();
 }
-/** 新しい様式か、新しい出発点で始める */
-function start(): void {
-  manual = {}; own = now = pick = result = undefined; step = "cover"; shown = 0; after = true; error = "";
-  sheet = Math.max(0, plan.cover >= 0 ? plan.cover : plan.body);
+/** 新しい様式か、新しい出発点で始める。at は、作りかけの続きのときだけ渡す */
+function start(at?: Pick<Draft, "manual" | "own" | "step" | "sheet">, entry?: keep.Entry): void {
+  clearTimeout(timer); count++; // 前のものを作り直している途中なら、捨てる
+  manual = at?.manual ?? {}; own = at?.own; now = pick = result = undefined; shown = 0; after = true; error = "";
+  step = steps().find((x) => x.id === at?.step)?.id ?? "cover";
+  sheet = at?.sheet ?? Math.max(0, plan.cover >= 0 ? plan.cover : plan.body);
   undo.length = redo.length = 0; last = snap();
+  kept = { id: entry?.id ?? keep.newId(), entry, form: entry && form, state: entry ? "saved" : "fresh" };
+  drawState();
   go(true);
   void make();
 }
-
-async function open(name: string, data: Uint8Array): Promise<void> {
-  const say = (text: string) => { $("file").textContent = $("work").hidden ? "" : text; $("refused").textContent = $("work").hidden ? text : ""; };
+/** 作りかけの続きを開く。開けなければ、今の画面のまま理由を返す */
+async function resume(draft: Draft, entry?: keep.Entry): Promise<string | undefined> {
+  await flush();
+  const before = { form, plan, sheet };
   try {
-    const next = readForm(data);
+    ({ form, plan, sheet } = draft);
+    skipIds(plan.parts);
+    build(form, plan); compose(form, plan, sheet); // 壊れたファイルなら、ここで止まる
+  } catch (e) {
+    console.error(e);
+    ({ form, plan, sheet } = before);
+    return "中身を読めません";
+  }
+  source = draft.source;
+  start(draft, entry);
+  return undefined;
+}
+
+/** 開けなかった理由などを、いま見ている画面の、押したボタンの近くに出す */
+const say = (text: string, at = "refused") => { for (const id of ["file", "refused", "draft-refused"]) $(id).textContent = id === ($("work").hidden ? at : "file") ? text : ""; };
+async function open(name: string, data: Uint8Array): Promise<void> {
+  let next: Form, first: Plan;
+  try {
+    next = readForm(data);
     if (!next.sheets.some((s) => s.cells.size || s.shapes.length)) throw new SpecError("文字の入ったシートがありません");
-    const first = guess(next, name);
-    form = next; plan = first;
+    first = guess(next, name);
   } catch (e) {
     if (!(e instanceof SpecError)) console.error(e);
     say(`${name} を開けません。${e instanceof SpecError ? e.message : "パスワードの付いた Excel や、古い .xls ではないか確かめてください"}`);
     return;
   }
   say("");
+  await flush();
+  form = next; plan = first;
   source = data === SAMPLE ? "見本の様式（架空の会社）を取り込みました" : `${name}.xlsx を取り込みました`;
   start();
 }
 const SAMPLE = example as unknown as Uint8Array;
 
-async function pickFile(file: File | undefined): Promise<void> {
+async function pickFile(file: File | undefined, at?: string): Promise<void> {
   if (!file) return;
-  if (!/\.xls[xm]$/i.test(file.name)) { $($("work").hidden ? "refused" : "file").textContent = `${file.name} は開けません。.xlsx を選んでください`; return; }
+  if (/\.zip$/i.test(file.name)) {
+    let draft: Draft;
+    try { draft = fromFile(new Uint8Array(await file.arrayBuffer())); } catch (e) {
+      if (!(e instanceof SpecError)) console.error(e);
+      return say(`${file.name} を開けません。${e instanceof SpecError ? e.message : "ファイルが壊れています"}`, at);
+    }
+    const why = await resume(draft);
+    return say(why ? `${file.name} を開けません。${why}` : "", at);
+  }
+  if (!/\.xls[xm]$/i.test(file.name)) return say(`${file.name} は開けません。.xlsx か、作りかけの .zip を選んでください`, at);
   await open(file.name.replace(/\.xls[xm]$/i, ""), new Uint8Array(await file.arrayBuffer()));
+}
+
+// ---- 作りかけを残す
+
+/** 今の作りかけ。form は、もう保存してある様式。fresh はまだ直していない、lost は保存できていない */
+let kept: { id: string; entry?: keep.Entry; form?: Form; state: "fresh" | "saved" | "lost"; why?: string; apart?: boolean } | undefined;
+let dirty = false, wait = 0, jobs = 0, writing: Promise<void> = Promise.resolve();
+
+/** 直したあとに呼ぶ。続けて直している間も、少しずつ書く */
+function keepSoon(): void {
+  dirty = true;
+  wait ||= setTimeout(() => void flush(), 400) as unknown as number;
+}
+/** 書いていない分があれば、いま書く。閉じる前、入口に戻る前、ほかのものを開く前にも呼ぶ */
+function flush(): Promise<void> {
+  clearTimeout(wait); wait = 0;
+  const k = kept;
+  if (!dirty || !k) return writing;
+  dirty = false; jobs++;
+  const s = last, draft: Draft = { ...s, source, step, sheet };
+  return writing = writing.then(async () => {
+    try {
+      const { entry, apart } = await keep.put(k.id, draft, k.entry?.mark, k.form === s.form);
+      Object.assign(k, { id: entry.id, entry, form: s.form, state: "saved", apart: k.apart || apart });
+    } catch (e) {
+      const full = e instanceof DOMException && e.name === "QuotaExceededError";
+      if (!full) console.warn(e);
+      Object.assign(k, { state: "lost", why: full ? "保存する空きがありません" : "このブラウザーでは保存できません" });
+      if (k === kept) dirty = true;
+    }
+    jobs--;
+    if (k === kept) drawState();
+  });
+}
+const when = (at: number) => {
+  const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+  return `${today ? "今日" : d.toLocaleDateString("ja-JP", { year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "long", day: "numeric" })} ${d.toLocaleTimeString("ja-JP", { hour: "numeric", minute: "2-digit" })}`;
+};
+/** 編集画面の上の、保存の様子 */
+function drawState(): void {
+  const k = kept!, box = $("state"), lost = k.state === "lost";
+  box.className = lost ? "state is-lost" : "state";
+  box.textContent = lost ? `作りかけを自動で保存できていません。${k.why}。閉じる前に、ファイルに保存してください`
+    : k.state === "fresh" ? "直すと、作りかけをこのブラウザーの中に自動で保存します" : `${k.apart ? "別のタブでも直していたので、別の作りかけに分けました。" : ""}このブラウザーに保存しました（${when(k.entry!.at)}）`;
+  if (lost) box.setAttribute("role", "alert"); else box.removeAttribute("role"); // 保存のたびに読み上げない
+}
+async function saveDraft(): Promise<void> {
+  const name = `${fileBase()}-作りかけ.zip`, mine = last;
+  try {
+    await save(name, toFile({ ...last, source, step, sheet }), "application/zip");
+    if (kept?.state === "lost" && mine === last) dirty = false; // ファイルに残したので、閉じるときに止めない
+    say(`${name} を保存しました`);
+  } catch (e) { say(e instanceof Error && /[ぁ-ん]/.test(e.message) ? e.message : "保存しませんでした"); }
+}
+
+let drawing = 0;
+/** 入口の、作りかけの一覧。asking は、消してよいかを聞いているもの */
+async function drawKept(asking?: string): Promise<void> {
+  const turn = ++drawing;
+  await flush();
+  let list: keep.Entry[] = [], off = false;
+  try { list = await keep.list(); } catch { off = true; }
+  if (turn !== drawing) return; // 待つ間に、もう一度描き始めた
+  const box = $("again"), here = Boolean(kept) && !list.some((e) => e.id === kept!.id); // 開いたが、保存していないもの
+  const tell = async (text: string) => { await drawKept(); $("gone").textContent = text; $("gone").focus(); };
+  const remove = (e: keep.Entry) => keep.drop(e.id).then(() => { if (kept?.id === e.id) forget(); return tell(`「${e.name}」を消しました`); }, () => tell("消せませんでした。ページを読み込み直してください"));
+  const ask = async (e: keep.Entry, on: boolean) => { await drawKept(on ? e.id : undefined); document.getElementById(`${on ? "drop" : "ask"}-${e.id}`)?.focus(); };
+  const row = (e: keep.Entry) => {
+    const late = kept?.id === e.id && kept.state === "lost" ? "。最後の直しは保存できていません" : "";
+    return h("li", {}, h("div", {}, h("strong", {}, e.name), h("small", {}, `${e.source}。${when(e.at)}に保存${late}`)),
+      asking === e.id ? h("div", { className: "row", role: "group", "aria-label": `「${e.name}」を消す` }, h("span", {}, "消すと元に戻せません"),
+        h("button", { type: "button", className: "button danger", id: `drop-${e.id}`, onclick: () => void remove(e) }, "消す"),
+        h("button", { type: "button", className: "button", onclick: () => void ask(e, false) }, "やめる"))
+      : h("div", { className: "row" }, h("button", { type: "button", className: "button primary", "aria-label": `「${e.name}」の続きから`, onclick: () => void carryOn(e).then((why) => why ? tell(why) : undefined) }, "続きから"),
+        h("button", { type: "button", className: "button", id: `ask-${e.id}`, "aria-label": `「${e.name}」を消す`, onclick: () => void ask(e, true) }, "消す")));
+  };
+  const open = here && h("li", {}, h("div", {}, h("strong", {}, plan.name), h("small", {}, `${source}。${kept!.state === "fresh" ? "まだ直していません" : "保存できていません。新しく始めると消えます"}`)),
+    h("div", { className: "row" }, h("button", { type: "button", className: "button primary", onclick: () => go(true) }, "作りかけに戻る")));
+  box.hidden = !list.length && !here;
+  box.replaceChildren(h("h2", {}, "作りかけ"), h("ul", {}, open, list.map(row)));
+  $("gone").textContent = "";
+  $("keep-off").hidden = !off;
+}
+function forget(): void {
+  clearTimeout(timer); clearTimeout(wait); count++; wait = 0;
+  dirty = false; kept = undefined; undo.length = redo.length = 0; result = undefined;
+  form = { sheets: [] }; // 取り込んだ様式を、メモリーにも残さない
+}
+async function carryOn(e: keep.Entry): Promise<string | undefined> {
+  if (kept?.entry?.mark === e.mark) { go(true); return undefined; } // このタブで開いたまま
+  try {
+    const found = await keep.load(e.id);
+    if (!found) return `「${e.name}」は、もう消されています`;
+    const why = sound(found.draft) ? await resume(found.draft, found.entry) : "中身を読めません";
+    return why && `「${e.name}」を開けません。${why}`;
+  } catch (x) { console.error(x); return `「${e.name}」を読めませんでした。ページを読み込み直してください`; }
 }
 
 // ---- 元に戻す
@@ -148,6 +283,7 @@ function changed(redraw = false): void {
   later();
 }
 function later(): void {
+  keepSoon();
   clearTimeout(timer);
   timer = setTimeout(() => void make(), 250) as unknown as number;
 }
@@ -608,11 +744,13 @@ function compare(): HTMLElement[] {
   ];
 }
 
+/** 書き出すファイルの名前の、拡張子を除いたもの */
+const fileBase = () => xlsxName(plan.name)?.replace(/\.xlsx$/, "") ?? "theme";
+
 /** 4 書き出す */
 function output(): HTMLElement[] {
   const status = h("p", { className: "hint", role: "status" });
-  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  const base = () => xlsxName(plan.name)?.replace(/\.xlsx$/, "") ?? "theme";
+  const base = fileBase;
   const put = (label: string, className: string, file: () => [string, Uint8Array | string, string]) => h("button", { type: "button", className: `button ${className}`, disabled: !result, onclick: () => {
     if (!result) return;
     const [name, data, type] = file();
@@ -647,6 +785,14 @@ $("open").addEventListener("click", () => picker.click());
 picker.addEventListener("change", () => { void pickFile(picker.files?.[0]); picker.value = ""; });
 $("example").addEventListener("click", () => void open("画面設計書", SAMPLE));
 $("leave").addEventListener("click", () => go(false));
+$("file-save").addEventListener("click", () => void saveDraft());
+const draftPicker = $("draft-picker") as HTMLInputElement;
+$("draft-open").addEventListener("click", () => draftPicker.click());
+draftPicker.addEventListener("change", () => { void pickFile(draftPicker.files?.[0], "draft-refused"); draftPicker.value = ""; });
+document.addEventListener("visibilitychange", () => { if (document.hidden) void flush(); else if (!$("home").hidden) void drawKept(); });
+addEventListener("pagehide", () => void flush());
+// 書き終わっていない間と、保存できていないときだけ、閉じる前に確かめる
+addEventListener("beforeunload", (e) => { const left = dirty || jobs > 0; void flush(); if (left) e.preventDefault(); });
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("is-over"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("is-over"); });
 addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("is-over"); void pickFile(e.dataTransfer?.files[0]); });

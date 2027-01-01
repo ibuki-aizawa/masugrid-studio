@@ -28,7 +28,8 @@
 <main class="wrap">
   <section class="home" id="home">
     <p class="lead">Markdown から作る Excel 方眼紙の、見た目を決めるテーマを作ります。表紙、見出し、表を画面で直し、ファイルにして保存します。</p>
-    <div class="again" id="again" hidden></div>
+    <section class="again" id="again" aria-label="作りかけ" hidden></section>
+    <p class="gone" id="gone" role="status" tabindex="-1"></p>
     <section class="panel entry">
       <div class="entry-head">
         <h2>はじめから作る</h2>
@@ -41,7 +42,7 @@
       <div class="entry-head">
         <h2>様式を取り込む</h2>
         <p>お客様や会社の Excel の様式（.xlsx）を開くと、表紙、ページ枠、見出しと表の見た目を読み取ります。取り込んだあとも、同じ画面で直せます。</p>
-        <p class="hint">様式はこのブラウザーの中だけで扱い、どこにも送りません。</p>
+        <p class="hint">様式はこのブラウザーの中だけで扱い、どこにも送りません。直し始めると、続きから直せるように、様式もブラウザーの中に残します。</p>
       </div>
       <div class="open">
         <button type="button" class="button primary" id="open">様式を開く</button>
@@ -49,6 +50,17 @@
         <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         <p class="refused" id="refused" role="status"></p>
       </div>
+    </section>
+    <section class="after" aria-label="作りかけの保存">
+      <h2>作りかけの保存</h2>
+      <p>直すたびに、作りかけをこのブラウザーの中に自動で保存します。ページを閉じても、ここから続けられます。取り込んだ様式と画像も一緒に残るので、共用のパソコンでは、使い終わったら消してください。</p>
+      <p>ブラウザーのデータを消すと、作りかけもなくなります。Safari では、7日ほど使わないと消えることがあります。長く残すときや、別の端末で続けるときは、編集画面の「作りかけをファイルに保存」を使ってください。</p>
+      <p class="error" id="keep-off" hidden>このブラウザーでは、自動で保存できません。閉じる前に、ファイルに保存してください。</p>
+      <div class="row">
+        <button type="button" class="button" id="draft-open">作りかけのファイルを開く</button>
+        <input type="file" id="draft-picker" accept=".zip,application/zip" hidden>
+      </div>
+      <p class="refused" id="draft-refused" role="status"></p>
     </section>
     <section class="after" aria-label="できあがるもの">
       <h2>できあがるもの</h2>
@@ -60,6 +72,8 @@
     <div class="intro">
       <button type="button" class="button" id="leave">入口に戻る</button>
       <p class="file" id="source"></p>
+      <p class="state" id="state"></p>
+      <button type="button" class="link" id="file-save">作りかけをファイルに保存</button>
       <p class="file" id="file" role="status"></p>
     </div>
     <div class="steps" id="steps" role="tablist" aria-label="手順"></div>

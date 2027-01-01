@@ -41,7 +41,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .intro { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-block: 12px; }
 .home { display: grid; gap: var(--m); padding-top: calc(var(--m) * 1.5); }
 .lead { max-width: 46em; font-size: 16px; }
-.again { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px var(--m); background: var(--head); border: 1px solid var(--line); }
+.again { padding: 14px var(--m) 4px; background: var(--head); border: 1px solid var(--line); }
+.again h2 { font-size: 16px; }
+.again ul { list-style: none; }
+.again li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; padding-block: 12px; }
+.again li + li { border-top: 1px solid var(--line); }
+.again li > :first-child { flex: 1 1 240px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.again small { display: block; font-size: 13px; }
+.again .row { margin: 0; font-size: 14px; }
+.gone { font-size: 14px; font-weight: 700; }
+.gone:empty { display: none; }
 .entry { padding: var(--m); display: grid; gap: var(--m); }
 .entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
 .entry-head > * { flex: 1 1 100%; }
@@ -59,13 +68,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .after h2 { font-size: 15px; }
 .after p { max-width: 52em; font-size: 14px; color: var(--muted); }
 .open { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.file { font-size: 13px; color: var(--muted); }
+.after .row { margin-block: 10px 4px; }
+.file, .state { font-size: 13px; color: var(--muted); }
+.state.is-lost { font-weight: 700; color: var(--seal-text); }
 .button { font-weight: 700; line-height: 1.4; background: var(--paper); border: 1px solid var(--line); border-radius: 3px; padding: 10px 16px; cursor: pointer; }
 .button:hover { background: var(--head); }
 .button.primary { color: var(--paper); background: var(--ink); }
 .button.primary:hover { background: var(--ink-hover); }
 .button.download { color: #fff; background: var(--download); border-color: var(--download); width: 100%; padding-block: 14px; font-size: 16px; }
 .button.download:hover { background: var(--download-hover); }
+.button.danger { color: var(--seal-text); border-color: var(--seal); }
 .button:disabled { opacity: .5; cursor: default; }
 .link { background: none; border: 0; padding: 10px 4px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 body.is-over .bench { outline: 3px dashed var(--seal); outline-offset: 4px; }

@@ -24,6 +24,8 @@ export type Part = TextPart | StampPart | ImagePart;
 
 let serial = 0;
 export const partId = () => `p${++serial}`;
+/** 前に作った部品を読み込んだとき、これから付ける id と重ならないようにする */
+export const skipIds = (parts: Part[]): void => { serial = Math.max(serial, ...parts.map((p) => Number(/^p(\d+)$/.exec(p.id)?.[1] ?? 0))); };
 
 // ---- 枠の形
 
