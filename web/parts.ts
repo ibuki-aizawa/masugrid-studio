@@ -2,7 +2,7 @@
 import { KEYS, labelOf, used } from "../src/keys.ts";
 import { clamp, edgeOf, framed, frameOf, FRAMES, LINE_NAMES, type Frame, type ImagePart, type Part, type StampPart, type TextPart } from "../src/parts.ts";
 import type { Edge } from "../masugrid/src/xlsx.ts";
-import { check, color, field, h, maybeColor, segRow, select, stepper } from "./dom.ts";
+import { check, color, field, h, maybeColor, num, segRow, select, stepper } from "./dom.ts";
 
 export const FONTS = ["ＭＳ ゴシック", "ＭＳ Ｐゴシック", "ＭＳ 明朝", "ＭＳ Ｐ明朝", "游ゴシック", "游明朝", "メイリオ", "Meiryo UI", "BIZ UDゴシック", "BIZ UDPゴシック"];
 export interface Ctx {
@@ -12,42 +12,59 @@ export interface Ctx {
   pickImage(p: ImagePart): void;
 }
 
-const group = (title: string, ...kids: Parameters<typeof h>[2][]) => h("div", {}, h("h2", {}, title), ...kids);
+/** 右の欄の、ひとまとまり */
+const group = (title: string, ...kids: Parameters<typeof h>[2][]) => h("div", {}, h("h3", {}, title), ...kids);
 
+/** 位置と大きさ。画像は、縦横の比を保つ */
 export function place(p: Part, c: Ctx): HTMLElement {
-  const unit = (v: number) => (v === 20 ? "マス" : v === 10 ? "10px" : `${v}px`);
-  const at = (label: string, key: "x" | "y" | "width" | "height") => {
-    const by = key === "x" || key === "width" ? c.step.x : c.step.y, all = key === "x" || key === "width" ? c.width : c.height;
-    const range = (): [number, number] => (key === "x" ? [0, (all - p.width) / by] : key === "y" ? [0, (all - p.height) / by] : [1, (all - (key === "width" ? p.x : p.y)) / by]);
-    return stepper(`${label}（${unit(by)}）`, Math.round((p[key] / by) * 10) / 10, range, (v) => {
-      const ratio = p.width / p.height;
-      p[key] = v * by;
-      if (p.kind === "image" && key === "width") p.height = p.width / ratio;
-      if (p.kind === "image" && key === "height") p.width = p.height * ratio;
-      Object.assign(p, clamp(p, c.width, c.height));
-      c.change(p.kind === "image");
-    });
+  const box = h("div", { className: "nums" });
+  const draw = (but?: string) => {
+    const at = (label: string, name: string, key: "x" | "y" | "width" | "height") => {
+      const by = key === "x" || key === "width" ? c.step.x : c.step.y, all = key === "x" || key === "width" ? c.width : c.height;
+      const range = (): [number, number] => (key === "x" ? [0, (all - p.width) / by] : key === "y" ? [0, (all - p.height) / by] : [p.kind === "image" ? 0.5 : 1, (all - (key === "width" ? p.x : p.y)) / by]);
+      const el = num(label, name, p[key] / by, range, (v) => {
+        const ratio = p.width / p.height, next = (p.kind === "image" ? v : Math.round(v)) * by;
+        if (Math.abs(next - p[key]) < 0.5) return;
+        p[key] = next;
+        if (p.kind === "image" && key === "width") p.height = p.width / ratio;
+        if (p.kind === "image" && key === "height") p.width = p.height * ratio;
+        Object.assign(p, clamp(p, c.width, c.height));
+        draw(key);
+        c.change();
+      });
+      el.dataset.key = key;
+      return el;
+    };
+    const next = [at("左", "左端からの位置", "x"), at("上", "上端からの位置", "y"), at("幅", "幅", "width"), at("高さ", "高さ", "height")];
+    // 打っている途中の欄は、そのまま残す
+    if (but) next.forEach((el) => { if (el.dataset.key !== but) box.querySelector(`[data-key=${el.dataset.key}]`)?.replaceWith(el); });
+    else box.replaceChildren(...next);
   };
-  return group("位置と大きさ", at("左から", "x"), at("上から", "y"), at("幅", "width"), at("高さ", "height"));
+  draw();
+  const even = c.step.x >= 14 && c.step.y >= 14;
+  return h("div", {}, h("h3", { className: "with-note" }, "位置と大きさ", h("small", {}, even ? "マスの数" : `${c.step.x} × ${c.step.y} px 単位`)), box);
 }
 
 /** よく使う項目から並べる */
 const FIRST = ["title", "subtitle", "document_id", "version", "date", "updated", "author", "approver", "reviewer", "client", "company", "project", "system"];
 const rank = (key: string) => (FIRST.indexOf(key) + 100) % 100;
-/** 差し込む項目を選ぶボタン */
-export const chips = (text: string, choose: (key: string) => void): HTMLElement => h("div", { className: "chips", role: "group", "aria-label": "差し込む項目" },
-  KEYS.filter((k) => k.key !== "sheet" || used(text).includes("sheet")).sort((a, b) => rank(a.key) - rank(b.key)).map(({ key, label }) => h("button", { type: "button", "aria-pressed": String(used(text).includes(key)), onclick: () => choose(key) }, label)));
+/** 差し込む項目を選ぶ欄。same は、いつも同じ文字にするときに呼ぶ */
+export function keySelect(text: string, choose: (key: string) => void, same: () => void): HTMLElement {
+  const keys = used(text), list = KEYS.filter((k) => k.key !== "sheet" || keys.includes("sheet")).sort((a, b) => rank(a.key) - rank(b.key));
+  const own = keys[0] && !list.some((k) => k.key === keys[0]) ? [[keys[0], keys[0]] as [string, string]] : [];
+  return field("中身", select([["", "いつも同じ文字"], ...own, ...list.map(({ key, label }): [string, string] => [key, `${label}（文書ごとに変わる）`])], keys[0] ?? "", (v) => (v ? choose(v) : same())));
+}
 
 export function textPanel(p: TextPart, c: Ctx): HTMLElement[] {
   const input = h("textarea", { value: p.text, rows: Math.min(6, p.text.split("\n").length + 1), oninput: () => { p.text = input.value; c.change(); } });
   return [
-    h("div", {}, h("h2", {}, "入れるもの"), h("p", { className: "hint" }, "文書ごとに変わるものは項目を、いつも同じものは文字を入れます。空にすると、線や四角だけになります"),
-      chips(p.text, (key) => {
+    h("div", {}, h("h3", {}, "入れるもの"),
+      keySelect(p.text, (key) => {
         if (p.label && (!p.label.text || used(p.text).map(labelOf).includes(p.label.text))) p.label.text = labelOf(key);
         p.text = `{{${key}}}`;
         c.change(true);
-      }),
-      field("入る文字", input), h("p", { className: "hint" }, "「第{{version}}版」のように、文字と混ぜて書けます")),
+      }, () => { p.text = used(p.text).map(labelOf).join(" ") || "文字を入力"; c.change(true); }),
+      field("入る文字", input), h("p", { className: "hint" }, "「第{{version}}版」のように混ぜて書けます。空にすると、四角や線だけになります")),
   ];
 }
 

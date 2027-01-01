@@ -13,7 +13,7 @@ export function postPart(form: Form, plan: Plan, kit: Kit | undefined): HTMLElem
   states.set(form, state);
   const box = h("div", { className: "post" });
   const draw = (): void => box.replaceChildren(
-    h("h2", {}, "ギャラリーに投稿する"),
+    h("h3", {}, "ギャラリーに投稿する"),
     h("p", { className: "hint" }, "作ったテーマを、", h("a", { href: GALLERY, target: "_blank", rel: "noopener" }, "テーマギャラリー"), "に載せて、みんなに使ってもらえます。GitHub アカウントが要ります。"),
     ...(state.open && kit ? review(form, plan, kit, state) : [h("div", { className: "row" }, h("button", { type: "button", className: "button", disabled: !kit, onclick: () => { state.open = true; draw(); box.querySelector("input")?.focus(); } }, "投稿する内容を確かめる"))]),
   );
@@ -43,11 +43,11 @@ function review(form: Form, plan: Plan, kit: Kit, state: { name?: string }): HTM
   const list = (items: (string | HTMLElement)[]) => h("ul", { className: "notes" }, items.map((x) => h("li", {}, x)));
   return [
     field("一覧に出す名前（20文字まで）", input), problem,
-    h("h3", {}, "載らないもの"),
+    h("h4", {}, "載らないもの"),
     h("p", { className: "hint" }, left.length ? `ギャラリーは YAML だけを受け付けるので、次のものは載らないか、決まった形に変わります。${imported ? `表紙は、様式の色を使った、題を中央に置く形に変わります。` : ""}` : "この画面で決めた見た目は、すべて載ります。"),
     ...(left.length ? [list(left)] : []),
     ...needs.map((n) => h("p", { className: "hint need" }, n)),
-    h("h3", {}, "公開されるもの"),
+    h("h4", {}, "公開されるもの"),
     h("p", { className: "hint" }, `名前、色、フォント、罫線の設定${words.length ? "と、次の文字です。" : "だけです。自分で書いた文字は、名前のほかに入りません。"}`),
     ...(words.length ? [list(words.map(([label, text]) => `${label}: ${text}`))] : []),
     h("p", { className: "caution" }, imported

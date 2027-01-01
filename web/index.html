@@ -55,7 +55,7 @@
     <section class="after" aria-label="作りかけの保存">
       <h2>作りかけの保存</h2>
       <p>直すたびに、作りかけをこのブラウザーの中に自動で保存します。ページを閉じても、ここから続けられます。取り込んだ様式と画像も一緒に残るので、共用のパソコンでは、使い終わったら消してください。</p>
-      <p>ブラウザーのデータを消すと、作りかけもなくなります。Safari では、7日ほど使わないと消えることがあります。長く残すときや、別の端末で続けるときは、編集画面の「作りかけをファイルに保存」を使ってください。</p>
+      <p>ブラウザーのデータを消すと、作りかけもなくなります。Safari では、7日ほど使わないと消えることがあります。長く残すときや、別の端末で続けるときは、編集画面の左上のメニューにある「作りかけをファイルに保存」を使ってください。</p>
       <p class="error" id="keep-off" hidden>このブラウザーでは、自動で保存できません。閉じる前に、ファイルに保存してください。</p>
       <div class="row">
         <button type="button" class="button" id="draft-open">作りかけのファイルを開く</button>
@@ -71,23 +71,30 @@
   </section>
 
   <div id="work" hidden>
-    <div class="intro">
-      <button type="button" class="button" id="leave">入口に戻る</button>
-      <p class="file" id="source"></p>
-      <p class="state" id="state"></p>
-      <button type="button" class="link" id="file-save">作りかけをファイルに保存</button>
-      <p class="file" id="file" role="status"></p>
-    </div>
-    <div class="steps" id="steps" role="tablist" aria-label="手順"></div>
-    <div class="guide" id="guide"></div>
-    <div class="bench">
-      <section class="panel view" aria-label="紙面">
-        <div class="tabs" id="tabs" role="tablist" aria-label="シート"></div>
-        <div class="bar" id="bar"></div>
-        <div class="stages" id="stages"></div>
-      </section>
-      <section class="panel side" id="side" role="tabpanel" aria-label="設定"></section>
-    </div>
+    <aside class="left" aria-label="ページと部品">
+      <div class="brand">
+        <button type="button" id="menu-open" aria-label="メニュー" aria-haspopup="true" aria-expanded="false" aria-controls="menu"></button>
+        <div class="named">
+          <input id="name" aria-label="テーマの名前" title="テーマの名前" autocomplete="off" spellcheck="false">
+          <p id="state"></p>
+        </div>
+        <div id="menu" hidden></div>
+      </div>
+      <nav id="tree" aria-label="ページと部品の一覧"></nav>
+    </aside>
+    <section id="canvas" tabindex="0" aria-label="紙面">
+      <div id="world"></div>
+      <canvas id="ruler-x" class="over" aria-hidden="true"></canvas>
+      <canvas id="ruler-y" class="over" aria-hidden="true"></canvas>
+      <div id="trouble" class="over" role="alert" hidden></div>
+      <div id="banner" class="over" role="status" hidden></div>
+      <p id="file" class="over" role="status"></p>
+    </section>
+    <div id="tools" role="toolbar" aria-label="道具"></div>
+    <aside class="right" aria-label="設定">
+      <div id="actions"></div>
+      <div id="side"></div>
+    </aside>
     <input type="file" id="image" accept="image/*" hidden>
   </div>
   <noscript><p class="error">JavaScript が必要です。</p></noscript>

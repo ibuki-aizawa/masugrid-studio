@@ -34,22 +34,3 @@ export function shape(x: Shape, font = ""): HTMLElement {
   if (x.rotation === 255) (el.firstElementChild as HTMLElement | null)?.style.setProperty("writing-mode", "vertical-rl");
   return el;
 }
-
-/** 紙面を、置き場所の幅に合わせて縮めて置く。whole なら、広い画面では紙の下までが入る大きさにする。zoom は、その大きさを 1 とした倍率 */
-export function stage(el: HTMLElement, width: number, height: number, zoom: number, label: string, whole = false): HTMLElement {
-  const inner = h("div", { className: "zoom" }, el);
-  const box = h("div", { className: "stage", tabIndex: 0, role: "group", "aria-label": label }, inner);
-  const fit = () => {
-    const room = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2;
-    if (room <= 0) return;
-    const tall = whole && matchMedia("(min-width: 961px)").matches ? Math.max(0.45, (innerHeight - 190) / height) : 1;
-    const k = Math.min(1, room / width, tall) * zoom;
-    el.style.transform = `scale(${k})`;
-    el.style.setProperty("--k", String(k));
-    inner.style.width = `${width * k}px`;
-    inner.style.height = `${height * k}px`;
-  };
-  new ResizeObserver(fit).observe(box);
-  box.addEventListener("fit", fit); // 置いた直後に位置を測る前に、縮めておく
-  return box;
-}

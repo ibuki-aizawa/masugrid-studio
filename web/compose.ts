@@ -60,7 +60,7 @@ export function compose(form: Form, plan: Plan, index: number): Composed {
     el, sheet: s, width: sum(s.colPx), height: sum(s.rowPx), spots,
     redraw(p) {
       const old = nodes.get(p.id) ?? [], next = make(p);
-      if (old[0]) old[0].before(...next); else (el.querySelector(".spot") ?? null) ? el.querySelector(".spot")!.before(...next) : el.append(...next);
+      if (old[0]) old[0].before(...next); else el.append(...next);
       for (const n of old) n.remove();
       nodes.set(p.id, next);
     },
