@@ -128,7 +128,7 @@ const say = (text: string, at = "refused", time = 8000) => {
 /** プレイグラウンドから引き継いだ原稿とテーマで、新しいドラフトを始める。ほかのドラフトには触れない */
 async function receive(given: Handoff | "missing"): Promise<void> {
   const fail = async (why: string) => { drawStarts(); await drawKept(); $("gone").textContent = `プレイグラウンドの原稿を引き継げませんでした。${why}`; };
-  if (given === "missing") return fail("プレイグラウンドに戻って、もう一度押してください");
+  if (given === "missing") return fail("プレイグラウンドのリンクを、同じタブで開いてください");
   let notes: string[];
   try { ({ form, plan, notes } = await unpack(given, starts_)); } catch (e) { console.error(e); return fail("プレイグラウンドに戻って、ほかのテーマを選んでください"); }
   source = `プレイグラウンドの原稿と「${given.name}」から始めました`;
