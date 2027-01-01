@@ -25,6 +25,8 @@ Markdown から Excel 方眼紙を作る [Masugrid](https://github.com/ibuki-aiz
 3. **見比べる**（様式を取り込んだとき）: 元の様式と、見本の原稿を変換した Excel を並べて見ます。写せなかったところも出ます。
 4. **書き出す**: テーマ一式を zip で保存します。
 
+4の画面から、作ったテーマを[テーマギャラリー](https://ibuki-aizawa.github.io/masugrid-themes/)に投稿することもできます。ギャラリーは YAML だけを受け付けるので、表紙は決まった形に変わり、ロゴやページ枠は載りません。載らないものと公開される文字は、進む前に画面に出ます。
+
 書き出したテーマは、Masugrid の[プレイグラウンド](https://ibuki-aizawa.github.io/masugrid/)かコマンドで使えます。
 
 ```sh

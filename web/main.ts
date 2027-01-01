@@ -14,6 +14,7 @@ import { frameParts, mainColor, recolor, scratch, stampPart, STARTS, turn, type 
 import { guessLook, headingLook, rowAt, tableLook, type Column } from "../src/style.ts";
 import { compose, partName, type Composed } from "./compose.ts";
 import { check, color, field, h, maybeColor, seg, segRow, select, stepper } from "./dom.ts";
+import { postPart } from "./post.ts";
 import { onPage, paper, stage } from "./draw.ts";
 import { dragging, overlay } from "./editor.ts";
 import * as keep from "./keep.ts";
@@ -768,6 +769,7 @@ function output(): HTMLElement[] {
       h("div", { className: "files" },
         put("theme.yaml", "", () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", () => [TEMPLATE, kit!.template, XLSX]),
         put("sample.md", "", () => ["sample.md", own ?? kit!.sample, "text/markdown"]), put("変換した Excel", "", () => [`${base()}-sample.xlsx`, result!.xlsx, XLSX]))),
+    part(postPart(form, plan, kit)),
     part(h("h2", {}, "使い方"), h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。コマンドでは、次のように使います。"),
       h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base()) ? `"${base()}/theme.yaml"` : `${base()}/theme.yaml`}`),
       plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")),

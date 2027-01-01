@@ -8,6 +8,8 @@ import { at, cellText, common, edges, gridColumns, isEven, isWatermark, MARGINS,
 
 export interface Kit {
   template: Uint8Array; theme: string; sample: string;
+  /** theme.yaml に書いた設定 */
+  data: Json;
   /** 元の様式と違うところ、写せなかったもの */
   notes: string[];
   /** 置けなかった部品の id */
@@ -32,10 +34,10 @@ export function build(form: Form, plan: Plan): Kit {
     if (!plan.base) throw new Error("表紙かページ枠にするシートを、1枚は選んでください");
     sheets.push(sheetData("空", { ...form.sheets[0]!, name: "空" }, { cells: new Map(), merges: [], pictures: [], colPx: [20], rowPx: [20] }, 0));
   }
-  const { look } = plan;
+  const { look } = plan, data = themeData(form, plan, width, notes);
   return {
     template: writeXlsx(sheets, { font: { name: look.font, size: look.size, color: look.color }, title: plan.name, author: "" }),
-    theme: themeYaml(form, plan, width, notes), sample: sampleDocument(form, plan), notes: [...new Set(notes)], lost,
+    theme: themeYaml(form, plan, data), data, sample: sampleDocument(form, plan), notes: [...new Set(notes)], lost,
   };
 }
 
@@ -283,7 +285,7 @@ const short = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t
 
 // ---- theme.yaml
 
-function themeYaml(form: Form, plan: Plan, width: number, notes: string[]): string {
+function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json {
   const { look } = plan;
   let columns = look.history.columns;
   const over = (columns ?? []).reduce((n, c) => n + (c.width ?? 1), 0) - width;
@@ -297,10 +299,10 @@ function themeYaml(form: Form, plan: Plan, width: number, notes: string[]): stri
     size: h.size, bold: h.bold, color: h.color, fill: h.fill, line: h.line, lineColor: h.lineColor, rows: h.rows, barColor: h.barColor, indent: h.indent,
   });
   const below = { size: look.size, bold: false, color: look.color };
-  const { extends: parent = "standard", ...base } = plan.base ?? {};
+  const { extends: parent = "standard", cover: _, ...base } = plan.base ?? {}; // 表紙は雛形にあるので、cover は書かない
   const kept = (base.headings ?? {}) as Record<string, object>;
   const under = (level: "h4" | "h5" | "h6") => (plan.base ? { ...kept[level], color: (kept[level] as { color?: string } | undefined)?.color ?? look.color } : below);
-  const theme = merge(base, {
+  return merge(base, {
     name: plan.name, extends: parent, excelTemplate: TEMPLATE,
     text: { font: look.font, size: look.size, color: look.color },
     headings: { h1: heading(look.headings[0]), h2: heading(look.headings[1]), h3: heading(look.headings[2]), h4: under("h4"), h5: under("h5"), h6: under("h6") },
@@ -311,6 +313,9 @@ function themeYaml(form: Form, plan: Plan, width: number, notes: string[]): stri
     labels: { cover: COVER, revisions: look.history.label, toc: look.toc.label },
     ...plan.bars,
   });
+}
+
+function themeYaml(form: Form, plan: Plan, theme: Json): string {
   const keys = placeholders(form, plan);
   const head = [
     `Masugrid のテーマ。${TEMPLATE} と同じ場所に置いて使う。`,
@@ -319,10 +324,10 @@ function themeYaml(form: Form, plan: Plan, width: number, notes: string[]): stri
   return head + stringify(theme, { lineWidth: 0 });
 }
 
-type Json = Record<string, unknown>;
-const isMap = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+export type Json = Record<string, unknown>;
+export const isMap = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 /** もとの設定に、画面で決めたことを重ねる。読みやすいように、名前とつなぎ先を先頭にそろえる */
-function merge(base: Json, over: Json): Json {
+export function merge(base: Json, over: Json): Json {
   const out: Json = {};
   for (const k of new Set([...Object.keys(over), ...Object.keys(base)])) out[k] = !(k in over) ? base[k] : isMap(over[k]) && isMap(base[k]) ? merge(base[k], over[k]) : over[k];
   return out;

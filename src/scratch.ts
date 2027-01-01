@@ -31,7 +31,7 @@ export async function scratch(start: Start, orientation: Orientation = "portrait
   const plan: Plan = {
     name: start.id === "blank" ? "新しいテーマ" : `${start.name} をもとにしたテーマ`,
     cover: 0, body: -1, frame: 0, left: 1, right: 1, texts: {}, samples: {}, look: lookOf(theme), parts: [], gone: [], area: {},
-    base: { ...base, page: { ...(base.page as Json | undefined), orientation, columns: null } }, bars: { header: { ...theme.header }, footer: { ...theme.footer } },
+    base: { ...base, cover: { ...theme.cover }, page: { ...(base.page as Json | undefined), orientation, columns: null } }, bars: { header: { ...theme.header }, footer: { ...theme.footer } },
   };
   const { colPx, rowPx } = form.sheets[0]!;
   plan.parts = start.id === "blank" ? [title(theme, 2, Math.floor(rowPx.length * 0.3), colPx.length - 4, "center")] : coverParts(theme, colPx.length, rowPx.length);
@@ -81,7 +81,7 @@ export function stampPart(t: Pick<Look, "table">, box: ReturnType<typeof px>, na
   return { id: partId(), sheet: 0, kind: "stamps", ...box, names, dated, font: { size: 9, color: t.table.headColor }, fill: t.table.headFill, edge: { line: t.table.line, color: t.table.lineColor } };
 }
 
-function coverParts(t: Theme, columns: number, rows: number): Part[] {
+export function coverParts(t: Theme, columns: number, rows: number): Part[] {
   const look = t.cover, { layout } = look, M = 2;
   const from = layout === "side" ? 6 : layout === "band" ? 3 : layout === "formal" ? 3 : M;
   const cols = columns - from - (layout === "formal" ? 3 : M), h = layout === "center" || layout === "formal" ? "center" : "left";
@@ -168,7 +168,7 @@ export function recolor(plan: Plan, to: string): void {
     if (Array.isArray(v)) return v.map((x) => walk(x, key));
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ["alerts", "link", "text", "samples"].includes(k) && typeof x === "object" ? x : walk(x, k)]));
     if (typeof v !== "string" || key === "text") return v;
-    return /^#[0-9A-F]{6}$/i.test(v) ? `#${swap(v.slice(1).toUpperCase())}` : /color|fill/i.test(key) && /^[0-9A-F]{6}$/i.test(v) ? swap(v.toUpperCase()) : v;
+    return /^#[0-9A-F]{6}$/i.test(v) ? `#${swap(v.slice(1).toUpperCase())}` : /color|fill|accent/i.test(key) && /^[0-9A-F]{6}$/i.test(v) ? swap(v.toUpperCase()) : v;
   };
   const { look } = plan, { color } = look;
   if (gray) { // 白黒のテーマでは、本文と同じ黒まで変えないように、見出しと題と線だけを変える
@@ -177,6 +177,8 @@ export function recolor(plan: Plan, to: string): void {
     for (const p of plan.parts) {
       if (p.kind === "text") { if (p.text.includes("{{title}}")) p.font = walk(p.font) as Font; p.border = walk(p.border) as Border; p.fill = walk(p.fill, "fill") as string | null; }
     }
+    const cover = plan.base?.cover as Theme["cover"] | undefined;
+    if (cover) plan.base = { ...plan.base, cover: { ...cover, titleColor: swap(cover.titleColor), lineColor: swap(cover.lineColor) } };
     return;
   }
   plan.look = { ...(walk(look) as Look), color };

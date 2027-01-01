@@ -206,6 +206,10 @@ details[open] summary::after { content: "閉じる"; }
 .notes li + li { margin-top: 6px; }
 .files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .files .button { font-size: 13px; padding: 10px 6px; }
+.post h3 { margin-top: 14px; font-size: 14px; }
+.post .need { margin-top: 8px; }
+.post .refused { margin-top: 4px; }
+.post .caution { margin-top: 12px; padding: 8px 10px; font-size: 14px; line-height: 1.6; border-left: 3px solid var(--seal-text); background: var(--head); }
 .code { margin: 8px 0 0; padding: 10px 12px; max-height: 300px; overflow: auto; background: var(--desk); border: 1px solid var(--rule); font: 12px/1.65 var(--mono); white-space: pre; }
 #sample { min-height: 240px; font: 13px/1.6 var(--mono); }
 .foot { margin-top: calc(var(--m) * 2); padding-block: var(--m); background: var(--paper); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
