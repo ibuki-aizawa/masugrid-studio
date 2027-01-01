@@ -16,11 +16,12 @@ const options: BuildOptions = {
   target: ["es2023", "safari16.4"], loader: { ".xlsx": "binary", ".yaml": "text" }, metafile: true, logLevel: "warning",
 };
 const [main, mode, css] = await Promise.all([
-  build({ ...options, entryPoints: ["web/main.ts"], format: "esm" }),
+  // 図を描く部品(Mermaid)は大きいので、分けておき、図のある原稿のときだけ読み込む。1枚の HTML にするときは分けられない
+  build({ ...options, entryPoints: ["web/main.ts"], format: "esm", outdir: "dist", ...(single > 0 ? {} : { splitting: true, chunkNames: "chunks/[name]-[hash]" }) }),
   build({ ...options, entryPoints: ["masugrid/web/mode.ts"], format: "iife" }),
   build({ ...options, entryPoints: ["web/style.css"] }),
 ]);
-const text = (r: { outputFiles?: { text: string }[] }) => r.outputFiles![0]!.text;
+const text = (r: { outputFiles?: { path: string; text: string }[] }) => r.outputFiles!.find((f) => !f.path.includes("/chunks/"))!.text;
 const html = await readFile(join(root, "web/index.html"), "utf8");
 /** 置き換えた文字列の $ を特別扱いさせない */
 const swap = (s: string, from: string | RegExp, to: string) => {
@@ -43,7 +44,8 @@ if (single > 0) {
 } else {
   const dist = join(root, "dist");
   await rm(dist, { recursive: true, force: true });
-  await mkdir(dist);
+  await mkdir(join(dist, "chunks"), { recursive: true });
+  for (const f of main.outputFiles!) if (f.path.includes("/chunks/")) await writeFile(f.path, f.contents);
   let page = html;
   for (const [name, r] of [["main.js", main], ["mode.js", mode], ["style.css", css]] as const) {
     await writeFile(join(dist, name), text(r));
@@ -55,8 +57,10 @@ if (single > 0) {
 
 /** まとめた JavaScript に入ったライブラリの、著作権表示を集める */
 async function licenseText(): Promise<string> {
-  const dirs = new Set<string>();
+  const dirs = new Set<string>(), inside = new Set<string>();
   for (const file of Object.keys(main.metafile!.inputs)) {
+    // Mermaid は、ほかのライブラリを中に取り込んだ形で配られている。取り込み元はコメントに残っている(masugrid の web/build.mjs と同じ調べ方)
+    if (file.includes("node_modules/")) for (const [, name, version] of (await readFile(join(root, file), "utf8")).matchAll(/node_modules\/\.pnpm\/((?:@[^+/]+\+)?[^@/]+)@(\d[\w.-]*?)(?=[_(/])/g)) inside.add(`${name!.replace("+", "/")}@${version}`);
     const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(file);
     if (m) dirs.add(m[1]!);
   }
@@ -73,7 +77,16 @@ async function licenseText(): Promise<string> {
       if ((pkg.license ?? pkg.licenses?.[0]?.type) !== "MIT" || !notice) throw new Error(`${pkg.name} の著作権表示が見つかりません`);
       texts.push(`${notice.trim()}\n\n${MIT}`);
     }
+    // EPL-2.0 の elkjs は、ソースの入手方法を伝える決まりがある
+    if (pkg.name === "elkjs") texts.unshift(`このライブラリは EPL-2.0 で配布しています。変更は加えていません。\nソースコードは https://github.com/kieler/elkjs と https://www.npmjs.com/package/elkjs/v/${pkg.version} から入手できます。`);
+    if (pkg.name === "dompurify") texts.unshift("MPL-2.0 と Apache-2.0 のうち、Apache-2.0 を選んで使っています。");
     parts.set(`${pkg.name} ${pkg.version}`, texts.map((t) => t.trim()).join("\n\n"));
+  }
+  for (const id of inside) { // 配布物から写した文面を、masugrid の web/licenses に置いてある
+    const name = id.replace(/@([^@]+)$/, " $1");
+    if (parts.has(name)) continue;
+    const body = await readFile(join(root, "masugrid/web/licenses", `${id}.txt`), "utf8").catch(() => { throw new Error(`Mermaid に取り込まれている ${id} の著作権表示が見つかりません`); });
+    parts.set(name, body.startsWith(`${name}\n`) ? body.slice(name.length + 1) : body); // 1行目の名前は、見出しと重なる
   }
   return [...parts].sort(([a], [b]) => a.localeCompare(b)).map(([name, body]) => `${name}\n${"-".repeat(name.length)}\n${body.trim()}\n`).join("\n\n");
 }

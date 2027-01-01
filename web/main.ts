@@ -2,7 +2,7 @@
 // 左に一覧、中央にキャンバス、右に設定を置き、どのページもこの1つの画面で直す。
 import "../masugrid/web/zod.ts"; // いちばん先に読み込む
 import { strToU8 } from "fflate";
-import { convert, SpecError, type TemplateSheet } from "../masugrid/src/index.ts";
+import { convert, SpecError, type DiagramSource, type TemplateSheet, type Theme } from "../masugrid/src/index.ts";
 import { readSheets } from "../masugrid/web/preview.ts";
 import { build, placeholders, TEMPLATE } from "../src/build.ts";
 import { blocks, guess, guessTexts, hasOriginal, items, type Item, type Plan } from "../src/guess.ts";
@@ -19,7 +19,8 @@ import { compose, partName, type Composed } from "./compose.ts";
 import { h, icon, seg, toggle, type Icon } from "./dom.ts";
 import { onPage, paper } from "./draw.ts";
 import { dragging, nudged, overlay } from "./editor.ts";
-import { diagramBoxes, hasBoxes, imageBox, takeHandoff } from "./handoff.ts";
+import { figures, hasImages, imageBox, type Taken } from "./figures.ts";
+import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
 import { duplicate, fileBase, itemOf, panel, setText, sheetOf, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
@@ -90,6 +91,7 @@ async function begin(s: Start): Promise<void> {
 /** 新しい様式か、新しい出発点で始める。at は、ドラフトの続きのときだけ渡す */
 function start(at?: Pick<Draft, "manual" | "own">, entry?: keep.Entry): void {
   clearTimeout(timer); count++; // 前のものを作り直している途中なら、捨てる
+  charts.forget();
   manual = at?.manual ?? {}; own = at?.own; post = {}; now = pick = tool = result = shown = undefined; error = "";
   comparing = exporting = false; arrive = true; sheetOpen = undefined; onSide = "";
   undo.length = redo.length = 0; last = snap();
@@ -134,7 +136,7 @@ async function receive(given: Handoff | "missing"): Promise<void> {
   source = `プレイグラウンドの原稿と「${given.name}」から始めました`;
   const own = given.text.trim() ? given.text : undefined;
   start({ manual: {}, own });
-  if (own && hasBoxes(own)) notes.push("Mermaid の図と画像は、Studio では枠だけになります");
+  if (own && hasImages(own)) notes.push("原稿の画像は、Studio では枠だけになります");
   say([own ? "プレイグラウンドの原稿を引き継ぎました" : "", ...notes].filter(Boolean).join("。"), "file", notes.length ? 20_000 : 8000);
 }
 async function open(name: string, data: Uint8Array): Promise<void> {
@@ -257,7 +259,7 @@ async function drawKept(asking?: string): Promise<void> {
 }
 function forget(): void {
   clearTimeout(timer); clearTimeout(wait); count++; wait = 0;
-  dirty = false; kept = undefined; undo.length = redo.length = 0; result = undefined;
+  dirty = false; kept = undefined; undo.length = redo.length = 0; result = undefined; charts.forget();
   form = { sheets: [] }; // インポートした様式を、メモリーにも残さない
 }
 async function carryOn(e: keep.Entry): Promise<string | undefined> {
@@ -307,37 +309,52 @@ function later(): void {
   clearTimeout(timer);
   timer = setTimeout(() => void make(), 250) as unknown as number;
 }
+const charts = figures();
+const QUICK = 150; // この時間(ms)で描ける図なら、描き終わりを待って一度に見せる
+/** 変換して見せる。図を描くのに時間がかかるときは、先にほかの部分を見せ、描き終わったらもう一度変換する */
 async function make(): Promise<void> {
-  const mine = ++count;
-  try {
-    const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0, skip = plan.body >= 0 ? plan.frame : 0;
-    const warnings: string[] = [], text = own ?? kit.sample;
-    const xlsx = await convert(text, {
-      theme: "theme.yaml", onWarning: (m) => warnings.push(m),
-      loadFile: async (path) => {
-        if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
-        if (path.endsWith(TEMPLATE)) return kit.template;
-        return imageBox(path);
-      },
-      renderDiagrams: diagramBoxes,
-    });
-    if (mine !== count) return;
-    const sheets = readSheets(xlsx), cover = covered ? sheets.shift() : undefined;
-    const kinds = sheets.map((s) => (history.use && s.name === history.label ? "history" : toc.use && s.name === toc.label ? "toc" : "body"));
-    const found = regions(sheets.filter((_, i) => kinds[i] === "body"), text, skip);
-    result = { kit, xlsx, warnings };
-    shown = { cover, sheets: sheets.map((s, i) => ({ sheet: onPage(s), kind: kinds[i]!, zones: kinds[i] === "body" ? found.shift()! : [] })) };
-    error = "";
-  } catch (e) {
-    if (mine !== count) return;
-    if (!(e instanceof Error) || e.name === "TypeError") console.error(e);
-    result = undefined;
-    error = e instanceof Error ? e.message : String(e);
-  }
-  drawCanvas(); drawTree(); drawTrouble();
-  const live = document.activeElement;
-  if (!(live && $("side").contains(live) && /^(INPUT|TEXTAREA|SELECT)$/.test(live.tagName))) drawSide(); // 書いている途中の欄は作り直さない
-  if (arrive) { arrive = false; first(); }
+  const mine = ++count, live = () => mine === count;
+  let drawn: Promise<void> | undefined, figs = undefined as Taken | undefined;
+  const ask = async (sources: DiagramSource[], theme: Theme["mermaid"]): Promise<Taken> => {
+    drawn ??= charts.draw(sources, theme, live);
+    await Promise.race([drawn, new Promise((r) => setTimeout(r, QUICK))]);
+    return charts.take(sources, theme);
+  };
+  do {
+    await (figs && drawn);
+    if (!live()) return;
+    figs = undefined;
+    try {
+      const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0, skip = plan.body >= 0 ? plan.frame : 0;
+      const warnings: string[] = [], text = own ?? kit.sample, box: { figs?: Taken } = {};
+      const xlsx = await convert(text, {
+        theme: "theme.yaml", onWarning: (m) => warnings.push(m),
+        loadFile: async (path) => {
+          if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
+          if (path.endsWith(TEMPLATE)) return kit.template;
+          return imageBox(path);
+        },
+        renderDiagrams: async (sources, theme) => { box.figs = await ask(sources, theme); return box.figs.diagrams; },
+      });
+      if (!live()) return;
+      figs = box.figs;
+      const sheets = readSheets(xlsx), cover = covered ? sheets.shift() : undefined;
+      const kinds = sheets.map((s) => (history.use && s.name === history.label ? "history" : toc.use && s.name === toc.label ? "toc" : "body"));
+      const found = regions(sheets.filter((_, i) => kinds[i] === "body"), text, skip);
+      result = { kit, xlsx: figs?.waiting || figs?.broken.length ? undefined : xlsx, warnings, broken: figs?.broken ?? [] };
+      shown = { cover, sheets: sheets.map((s, i) => ({ sheet: onPage(s), kind: kinds[i]!, zones: kinds[i] === "body" ? found.shift()! : [] })) };
+      error = "";
+    } catch (e) {
+      if (!live()) return;
+      if (!(e instanceof Error) || e.name === "TypeError") console.error(e);
+      result = figs = undefined;
+      error = e instanceof Error ? e.message : String(e);
+    }
+    drawCanvas(); drawTree(); drawTrouble();
+    const at = document.activeElement;
+    if (!(at && $("side").contains(at) && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) drawSide(); // 書いている途中の欄は作り直さない
+    if (arrive) { arrive = false; first(); }
+  } while (figs?.waiting);
 }
 
 // ---- キャンバスを並べる
@@ -730,7 +747,8 @@ function drawActions(): void {
 }
 function drawTrouble(): void {
   const box = $("trouble"), lost = (result?.kit.lost ?? []).filter((id) => plan.parts.some((p) => p.id === id));
-  const text = error ? `変換エラー: ${error}` : lost.length ? `Excel に入らないパーツが ${lost.length} 個あります` : "";
+  const bad = result?.broken ?? [];
+  const text = error ? `変換エラー: ${error}` : lost.length ? `Excel に入らないパーツが ${lost.length} 個あります` : bad.length ? `${bad[0]!.split(/[:\n]/)[0]}${bad.length > 1 ? `（ほか ${bad.length - 1} 個）` : ""}` : "";
   box.hidden = !text;
   if (box.dataset.text === text) return; // 同じことを、何度も読み上げない
   box.dataset.text = text;

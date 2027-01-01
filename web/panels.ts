@@ -17,7 +17,8 @@ import { save } from "./save.ts";
 export type Sample = "h1" | "h2" | "h3" | "table";
 /** 選べるもの。パーツか様式のセルの id、本文の見た目、ページ、インポートしたシート(sheet:番号)。なければ、テーマ全体 */
 export type Pick = string | undefined;
-export interface Result { kit: Kit; xlsx: Uint8Array; warnings: string[] }
+/** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
+export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
 /** 画面の様子と、直したあとにすること */
 export interface Desk {
   readonly form: Form; readonly plan: Plan; readonly result: Result | undefined;
@@ -136,7 +137,7 @@ function whole(d: Desk): HTMLElement[] {
       h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
       h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; d.changed(); } }),
     ]))),
-    fold("sample", "サンプル原稿", d.own === undefined ? undefined : "編集済み", h("p", { className: "hint" }, "自分の文書に書き換えて、プレビューを試せます。Mermaid の図と画像は、Studio では枠だけになります。"), area,
+    fold("sample", "サンプル原稿", d.own === undefined ? undefined : "編集済み", h("p", { className: "hint" }, "自分の文書に書き換えて、プレビューを試せます。Mermaid の図も変換します。画像は、Studio では枠だけになります。"), area,
       d.own !== undefined && h("button", { type: "button", className: "link", onclick: () => { d.own = undefined; d.changed(true); } }, "元のサンプルに戻す")),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
@@ -269,7 +270,7 @@ export const fileBase = (plan: Plan) => xlsxName(plan.name)?.replace(/\.xlsx$/, 
 function output(d: Desk): HTMLElement[] {
   const { form, plan, result } = d, kit = result?.kit, base = fileBase(plan), sample = () => d.own ?? kit!.sample;
   const status = h("p", { className: "hint", role: "status" });
-  const put = (label: string, className: string, file: () => [string, Uint8Array | string, string]) => h("button", { type: "button", className: `button ${className}`, disabled: !result, onclick: () => {
+  const put = (label: string, className: string, file: () => [string, Uint8Array | string, string], ready = Boolean(result)) => h("button", { type: "button", className: `button ${className}`, disabled: !ready, onclick: () => {
     const [name, data, type] = file();
     status.textContent = "";
     save(name, data, type).then(() => { status.textContent = `${name} をエクスポートしました`; }, (e: unknown) => { status.textContent = e instanceof Error && /[ぁ-ん]/.test(e.message) ? e.message : "保存しませんでした"; });
@@ -281,7 +282,9 @@ function output(d: Desk): HTMLElement[] {
       h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md はサンプル原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`),
       h("div", { className: "files" },
         put("theme.yaml", "", () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", () => [TEMPLATE, kit!.template, XLSX]),
-        put("sample.md", "", () => ["sample.md", sample(), "text/markdown"]), put("変換後の Excel", "", () => [`${base}-sample.xlsx`, result!.xlsx, XLSX]))),
+        put("sample.md", "", () => ["sample.md", sample(), "text/markdown"]), put("変換後の Excel", "", () => [`${base}-sample.xlsx`, result!.xlsx!, XLSX], Boolean(result?.xlsx))),
+      result && !result.xlsx && (result.broken.length ? h("p", { className: "error" }, `${result.broken[0]!.split(/[:\n]/)[0]}${/^\d/.test(result.broken[0]!) ? "。サンプル原稿を直すと、変換後の Excel をエクスポートできます" : ""}`)
+        : h("p", { className: "hint", role: "status" }, "図を描いています。終わると、変換後の Excel をエクスポートできます"))),
     part(h("h3", {}, "使い方"), h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。CLI では、次のように使います。"),
       h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base) ? `"${base}/theme.yaml"` : `${base}/theme.yaml`}`),
       plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")),

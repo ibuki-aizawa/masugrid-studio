@@ -49,7 +49,9 @@ masugrid spec.md --theme 画面設計書/theme.yaml
 
 変更履歴の列を変えたテーマは、npm の `masugrid` 0.2.0 ではまだ読めません。その次の版か、[main](https://github.com/ibuki-aizawa/masugrid) で使えます。
 
-プレイグラウンドで、変換した Excel の下の「Masugrid Studio で修正しましょう」を押すと、入力した原稿と選んだテーマを引き継いで始められます。受け渡しはブラウザーのタブの中だけで行い、受け取ったらすぐに削除します。Mermaid の図と画像は、Studio のプレビューでは枠だけになります。
+プレイグラウンドで、変換した Excel の下の「Masugrid Studio で修正しましょう」を押すと、入力した原稿と選んだテーマを引き継いで始められます。受け渡しはブラウザーのタブの中だけで行い、受け取ったらすぐに削除します。
+
+サンプル原稿の Mermaid の図は、プレイグラウンドと同じ描き方で図にし、キャンバスと変換後の Excel の両方に入れます。図にできない Mermaid は、理由をキャンバスに出し、直すまで変換後の Excel をエクスポートできません。原稿の画像は、Studio では枠だけになります。
 
 ## まだできないこと
 
@@ -90,6 +92,7 @@ npm run build   # dist/ にページを作る
 | `web/main.ts` | 画面。入口、キャンバス、レイヤー、ツール、ショートカット |
 | `web/panels.ts`、`web/parts.ts` | 右のプロパティ |
 | `web/canvas.ts`、`web/editor.ts`、`web/regions.ts` | キャンバスの移動とズーム、パーツのハンドル、見出しや表の場所 |
+| `web/figures.ts` | サンプル原稿の Mermaid の図を描き、使い回す |
 | `web/keep.ts` | ドラフトをブラウザーの中に置く |
 | `examples/form.xlsx` | サンプル様式。`node scripts/example.ts` で作り直す。会社と人は架空 |
 

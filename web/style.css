@@ -14,11 +14,12 @@
     --ink-hover: #b4d0e6; --download: #c23a2b; --download-hover: #a93022; --focus: #74b8f0; --pick: #3d8ccb; --on-pick: #ffffff; --soft: #1b2c3a;
   }
 }
-* { box-sizing: border-box; min-width: 0; }
+/* Mermaid は、画面の外に置いた箱(masugrid の web/diagrams.ts)の中で図を描く。プレイグラウンドと同じ絵になるように、そこには当てない */
+*:not(:where(body > div[style*="-99999px"] *)) { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--desk); color: var(--ink); font: 15px/1.7 var(--gothic); line-break: strict; overflow-wrap: anywhere; overflow-x: clip; }
 [hidden] { display: none !important; }
-h1, h2, h3, p, ul, dl, dd, fieldset { margin: 0; padding: 0; border: 0; }
+:is(h1, h2, h3, p, ul, dl, dd, fieldset):not(:where(body > div[style*="-99999px"] *)) { margin: 0; padding: 0; border: 0; }
 a { color: inherit; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .wrap { width: min(1360px, 100% - 2 * var(--m)); margin-inline: auto; }
