@@ -49,6 +49,8 @@ masugrid spec.md --theme 画面設計書/theme.yaml
 
 変更履歴の列を変えたテーマは、npm の `masugrid` 0.2.0 ではまだ読めません。その次の版か、[main](https://github.com/ibuki-aizawa/masugrid) で使えます。
 
+プレイグラウンドの「この原稿のまま Studio でテーマを作る」からは、入力した原稿と選んだテーマを引き継いで始められます。受け渡しはブラウザーのタブの中だけで行い、受け取ったらすぐに削除します。Mermaid の図と画像は、Studio のプレビューでは枠だけになります。
+
 ## まだできないこと
 
 - 複数のパーツの同時選択
@@ -83,6 +85,7 @@ npm run build   # dist/ にページを作る
 | `src/build.ts` | `theme.yaml`、`template.xlsx`、サンプル原稿を作る |
 | `src/draft.ts` | ドラフトを1つのファイルにする、読み戻す |
 | `src/reopen.ts` | エクスポートしたテーマを、編集できる形に戻す |
+| `src/handoff.ts`、`web/handoff.ts` | プレイグラウンドから原稿とテーマを引き継ぐ |
 | `src/gallery.ts`、`web/post.ts` | ギャラリーに投稿する内容と、投稿のモーダル |
 | `web/main.ts` | 画面。入口、キャンバス、レイヤー、ツール、ショートカット |
 | `web/panels.ts`、`web/parts.ts` | 右のプロパティ |

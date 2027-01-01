@@ -136,7 +136,7 @@ function whole(d: Desk): HTMLElement[] {
       h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
       h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; d.changed(); } }),
     ]))),
-    fold("sample", "サンプル原稿", d.own === undefined ? undefined : "編集済み", h("p", { className: "hint" }, "自分の文書に書き換えて、プレビューを試せます。Mermaid の図は、Studio では表示できません。"), area,
+    fold("sample", "サンプル原稿", d.own === undefined ? undefined : "編集済み", h("p", { className: "hint" }, "自分の文書に書き換えて、プレビューを試せます。Mermaid の図と画像は、Studio では枠だけになります。"), area,
       d.own !== undefined && h("button", { type: "button", className: "link", onclick: () => { d.own = undefined; d.changed(true); } }, "元のサンプルに戻す")),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
@@ -278,7 +278,7 @@ function output(d: Desk): HTMLElement[] {
   return [
     head("エクスポート", `「${plan.name}」のテーマです。テーマ名は、左上で変更できます`, close),
     part(put("テーマをエクスポート（zip）", "download", () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sample()) }, { mtime: new Date() }), "application/zip"]), status,
-      h("p", { className: "hint" }, "theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md はサンプル原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます"),
+      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md はサンプル原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`),
       h("div", { className: "files" },
         put("theme.yaml", "", () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", () => [TEMPLATE, kit!.template, XLSX]),
         put("sample.md", "", () => ["sample.md", sample(), "text/markdown"]), put("変換後の Excel", "", () => [`${base}-sample.xlsx`, result!.xlsx, XLSX]))),

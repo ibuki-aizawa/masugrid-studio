@@ -7,6 +7,7 @@ import { readSheets } from "../masugrid/web/preview.ts";
 import { build, placeholders, TEMPLATE } from "../src/build.ts";
 import { blocks, guess, guessTexts, hasOriginal, items, type Item, type Plan } from "../src/guess.ts";
 import { sound, toFile, type Draft } from "../src/draft.ts";
+import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
 import { framed, freeSpot, lift, partId, skipIds, snapper, clamp, type Box, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
@@ -18,6 +19,7 @@ import { compose, partName, type Composed } from "./compose.ts";
 import { h, icon, seg, toggle, type Icon } from "./dom.ts";
 import { onPage, paper } from "./draw.ts";
 import { dragging, nudged, overlay } from "./editor.ts";
+import { diagramBoxes, hasBoxes, imageBox, takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
 import { duplicate, fileBase, itemOf, panel, setText, sheetOf, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
@@ -118,11 +120,23 @@ async function resume(draft: Draft, entry?: keep.Entry): Promise<string | undefi
 
 /** 開けなかった理由などを、入口では押したボタンの近くに、編集画面ではキャンバスの上に出す */
 let quiet = 0;
-const say = (text: string, at = "refused") => {
+const say = (text: string, at = "refused", time = 8000) => {
   for (const id of ["file", "refused", "file-refused"]) $(id).textContent = id === ($("work").hidden ? at : "file") ? text : "";
   clearTimeout(quiet);
-  quiet = setTimeout(() => { $("file").textContent = ""; }, 8000) as unknown as number;
+  quiet = setTimeout(() => { $("file").textContent = ""; }, time) as unknown as number;
 };
+/** プレイグラウンドから引き継いだ原稿とテーマで、新しいドラフトを始める。ほかのドラフトには触れない */
+async function receive(given: Handoff | "missing"): Promise<void> {
+  const fail = async (why: string) => { drawStarts(); await drawKept(); $("gone").textContent = `プレイグラウンドの原稿を引き継げませんでした。${why}`; };
+  if (given === "missing") return fail("プレイグラウンドに戻って、もう一度押してください");
+  let notes: string[];
+  try { ({ form, plan, notes } = await unpack(given, starts_)); } catch (e) { console.error(e); return fail("プレイグラウンドに戻って、ほかのテーマを選んでください"); }
+  source = `プレイグラウンドの原稿と「${given.name}」から始めました`;
+  const own = given.text.trim() ? given.text : undefined;
+  start({ manual: {}, own });
+  if (own && hasBoxes(own)) notes.push("Mermaid の図と画像は、Studio では枠だけになります");
+  say([own ? "プレイグラウンドの原稿を引き継ぎました" : "", ...notes].filter(Boolean).join("。"), "file", notes.length ? 20_000 : 8000);
+}
 async function open(name: string, data: Uint8Array): Promise<void> {
   let next: Form, first: Plan;
   try {
@@ -303,8 +317,9 @@ async function make(): Promise<void> {
       loadFile: async (path) => {
         if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
         if (path.endsWith(TEMPLATE)) return kit.template;
-        throw new SpecError(`${path} は、Studio では使えません`);
+        return imageBox(path);
       },
+      renderDiagrams: diagramBoxes,
     });
     if (mine !== count) return;
     const sheets = readSheets(xlsx), cover = covered ? sheets.shift() : undefined;
@@ -891,4 +906,5 @@ new ResizeObserver(() => { // スマホの向きを変えたら、最初のペ�
 new MutationObserver(() => drawRulers()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-mode"] }); // 明るさを変えたら、目盛りも描き直す
 // スマホで文字を打つ間は、キーボードに隠れない高さに縮める
 visualViewport?.addEventListener("resize", () => $("work").style.setProperty("--high", `${visualViewport!.height}px`));
-drawHome();
+const given = takeHandoff();
+if (given) void receive(given); else drawHome();
