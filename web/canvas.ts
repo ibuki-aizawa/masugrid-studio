@@ -55,6 +55,7 @@ export function board(root: HTMLElement, world: HTMLElement, on: On, inset: () =
     cam, hand: false,
     room() { const i = inset(); return { x: i.left, y: i.top, width: Math.max(40, root.clientWidth - i.left), height: Math.max(40, root.clientHeight - i.top - i.bottom) }; },
     show(box, how, smooth = true) {
+      if (!root.clientWidth) return; // 原稿だけを出している間
       const r = self.room(), gap = Math.min(32, r.width * 0.05);
       if (how === "fit") {
         const k = limit(Math.min((r.width - gap * 2) / box.width, (r.height - gap * 2 - 12) / box.height, 1.25));

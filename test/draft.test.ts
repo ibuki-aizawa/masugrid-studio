@@ -59,3 +59,10 @@ test("ファイルを選ぶ画面で、保存した zip と様式を選べる", 
   const accept = (id: string) => html.match(new RegExp(`id="${id}" accept="([^"]+)"`))![1]!.split(",");
   assert.ok([".zip", ".xlsx"].every((e) => accept("any-picker").includes(e)));
 });
+
+test("仕様書の原稿、置き換える前の原稿、画像も、ファイルに残る", async () => {
+  const draft: Draft = { ...await made(), own: "# 仕様\n\n![図](images/a.png)", doc: true, before: { own: "# 前の原稿" }, images: { "a.png": Uint8Array.of(137, 80, 78, 71) } };
+  assert.deepEqual(fromFile(toFile(draft)), draft);
+  assert.ok(sound(structuredClone(draft)));
+  assert.ok(sound({ ...draft, before: {} })); // テーマの見本から置き換えたとき
+});

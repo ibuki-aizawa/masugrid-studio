@@ -5,11 +5,13 @@ import type { Form } from "../src/read.ts";
 
 /** 一覧に出す分。mark は書いたたびに変わる印で、別のタブが先に書いたかを見分ける */
 export interface Entry { id: string; name: string; source: string; at: number; mark: string }
-type Work = Omit<Draft, "form">;
+type Work = Omit<Draft, "form" | "images">;
 
 const NAME = "masugrid-studio";
-// 一覧、決めごと、様式を分けて置く。様式は大きくなりやすく、めったに変わらないので、変わったときだけ書く
+// 一覧、決めごと、様式を分けて置く。様式と画像は大きくなりやすく、めったに変わらないので、変わったときだけ書く
 const STORES = ["list", "work", "form"] as const;
+
+const pictures = (id: string) => `${id}/images`; // 前の版の Studio と同じ置き場所を使うので、様式の横に置く
 
 let opened: Promise<IDBDatabase> | undefined;
 function open(): Promise<IDBDatabase> {
@@ -38,22 +40,23 @@ export async function list(): Promise<Entry[]> {
 
 export async function load(id: string): Promise<{ entry: Entry; draft: Draft } | undefined> {
   const tx = (await open()).transaction(STORES), get = (s: (typeof STORES)[number]) => result(tx.objectStore(s).get(id));
-  const [entry, work, form] = await Promise.all([get("list"), get("work"), get("form")]) as [Entry | undefined, Work | undefined, Form | undefined];
-  return entry && work && form && { entry, draft: { ...work, form } };
+  const [entry, work, form, images] = await Promise.all([get("list"), get("work"), get("form"), result(tx.objectStore("form").get(pictures(id)))]) as [Entry | undefined, Work | undefined, Form | undefined, Draft["images"]];
+  return entry && work && form && { entry, draft: { ...work, form, ...(images && { images }) } };
 }
 
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** 書く。前に書いた印(mark)と違っていれば、別のタブが書いた分を残して、新しいドラフトにする */
-export async function put(id: string, { form, ...work }: Draft, mark: string | undefined, sameForm: boolean): Promise<{ entry: Entry; apart: boolean }> {
+export async function put(id: string, name: string, { form, images, ...work }: Draft, mark: string | undefined, same: { form: boolean; images: boolean }): Promise<{ entry: Entry; apart: boolean }> {
   const tx = (await open()).transaction(STORES, "readwrite"), end = done(tx);
   end.catch(() => {}); // 下で受け取る前に失敗しても、エラーを二重に出さない
   const old = await result(tx.objectStore("list").get(id)) as Entry | undefined, apart = old !== undefined && old.mark !== mark;
-  const entry: Entry = { id: apart ? newId() : id, name: work.plan.name, source: work.source, at: Date.now(), mark: newId() };
+  const entry: Entry = { id: apart ? newId() : id, name, source: work.source, at: Date.now(), mark: newId() };
   try {
     tx.objectStore("list").put(entry, entry.id);
     tx.objectStore("work").put(work, entry.id);
-    if (!sameForm || !old || apart) tx.objectStore("form").put(form, entry.id);
+    if (!same.form || !old || apart) tx.objectStore("form").put(form, entry.id);
+    if (images && (!same.images || !old || apart)) tx.objectStore("form").put(images, pictures(entry.id));
   } catch (e) { tx.abort(); throw e; }
   await end;
   return { entry, apart };
@@ -62,5 +65,6 @@ export async function put(id: string, { form, ...work }: Draft, mark: string | u
 export async function drop(id: string): Promise<void> {
   const tx = (await open()).transaction(STORES, "readwrite"), end = done(tx);
   for (const s of STORES) tx.objectStore(s).delete(id);
+  tx.objectStore("form").delete(pictures(id));
   await end;
 }

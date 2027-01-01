@@ -9,8 +9,14 @@ export interface Draft {
   form: Form; plan: Plan;
   /** 画面で直した変数。null は元の文字のまま */
   manual: Record<string, string | null>;
-  /** 直したサンプル原稿 */
+  /** 原稿。書いていなければ、テーマに合わせたサンプル */
   own?: string;
+  /** 仕様書として作っているか。なければテーマ */
+  doc?: boolean;
+  /** 別の .md を開く前の原稿。own がないのは、サンプルだったとき */
+  before?: { own?: string };
+  /** 原稿に貼る画像。名前で引く */
+  images?: Record<string, Uint8Array>;
   /** 何をもとにしたかの説明 */
   source: string;
   /** 最後に直していた手順とシート */
@@ -71,6 +77,8 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === "objec
 /** 画面が開ける形か。細かい中身までは見ない */
 export function sound(v: unknown): v is Draft {
   if (!object(v) || !object(v.form) || !object(v.plan) || !object(v.manual) || typeof v.source !== "string" || typeof v.step !== "string" || typeof v.sheet !== "number") return false;
+  if (v.images !== undefined && !(object(v.images) && Object.values(v.images).every((x) => x instanceof Uint8Array))) return false;
+  if (![undefined, "string"].includes(v.own === undefined ? undefined : typeof v.own) || (v.before !== undefined && !object(v.before))) return false;
   const { sheets } = v.form, { plan } = v;
   return Array.isArray(sheets) && sheets.length > 0 && v.sheet in sheets
     && sheets.every((s) => object(s) && typeof s.name === "string" && s.cells instanceof Map && s.formulas instanceof Map && [s.merges, s.pictures, s.shapes, s.colPx, s.rowPx].every(Array.isArray) && (s.pictures as unknown[]).every((p) => object(p) && p.data instanceof Uint8Array))

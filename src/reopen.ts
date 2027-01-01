@@ -18,9 +18,13 @@ const inTheme = (name: string) => /^(?:[^/]+\/)?theme\.yaml$/.test(name) && !nam
 
 /** Studio で保存した zip を開く。ドラフトか、エクスポートしたテーマかは、中身で見分ける */
 export async function openZip(data: Uint8Array, begins: Start[]): Promise<Draft> {
+  return isTheme(data) ? fromTheme(data, begins) : fromFile(data);
+}
+/** エクスポートしたテーマの zip か。ドラフトなら false */
+export function isTheme(data: Uint8Array): boolean {
   const names: string[] = [];
   try { unzipSync(data, { filter: (f) => { names.push(f.name); return false; } }); } catch { throw new SpecError("zip を読み込めません"); }
-  return names.some(inTheme) && !names.some((n) => /^(?:[^/]+\/)?draft\.json$/.test(n)) ? fromTheme(data, begins) : fromFile(data);
+  return names.some(inTheme) && !names.some((n) => /^(?:[^/]+\/)?draft\.json$/.test(n));
 }
 
 export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draft> {
@@ -279,4 +283,12 @@ export function same(a: Form, b: Form): boolean {
     pictures: s.pictures.map((p) => [p.col, p.row, p.offsetX, p.offsetY, p.width, p.height, p.alt, p.data.length]),
   }));
   return eq(view(a), view(b));
+}
+/** 原稿と画像をまとめた zip の中身。テーマでもドラフトでもなく、.md があるときだけ返す */
+export function documentIn(data: Uint8Array): { name: string; data: Uint8Array }[] | undefined {
+  const names: string[] = [];
+  let size = 0;
+  try { unzipSync(data, { filter: (f) => { names.push(f.name); size += f.originalSize; return false; } }); } catch { return undefined; }
+  if (size > 100_000_000 || names.length > 1000 || names.some((n) => /(?:^|\/)(?:theme\.ya?ml|draft\.json)$/.test(n)) || !names.some((n) => /\.(?:md|markdown)$/i.test(n))) return undefined;
+  return Object.entries(unzipSync(data, { filter: (f) => !/(?:^|\/)(?:\.|__MACOSX\/)|\/$/.test(f.name) })).map(([name, data]) => ({ name: name.replace(/^.*\//, ""), data }));
 }

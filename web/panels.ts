@@ -6,7 +6,8 @@ import { guessLeft, hasOriginal, items, type Item, type Plan } from "../src/gues
 import { exampleOf, labelOf, used } from "../src/keys.ts";
 import { areaOf, clamp, lift, partId, type ImagePart, type Part } from "../src/parts.ts";
 import { gridStep, type Form, type FormSheet } from "../src/read.ts";
-import { mainColor, recolor, type Orientation } from "../src/scratch.ts";
+import { nameOf, pictures } from "../src/manuscript.ts";
+import { mainColor, recolor, type Orientation, type Start } from "../src/scratch.ts";
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
@@ -27,8 +28,27 @@ export interface Desk {
   readonly manual: Record<string, string | null>;
   /** 投稿のモーダルで書いた、ギャラリーでの表示名 */
   readonly post: { name?: string };
-  /** 直したサンプル原稿 */
-  own: string | undefined;
+  /** 書いた原稿。なければ、テーマから作った見本を見せている */
+  readonly own: string | undefined;
+  /** 仕様書として作っているか。テーマだけを作るときは false */
+  readonly doc: boolean;
+  /** 左上に出す名前と、エクスポートするファイルの名前（拡張子なし） */
+  readonly name: string; readonly base: string;
+  /** 原稿の画像 */
+  readonly images: Record<string, Uint8Array>;
+  /** いまの内容で作り終えた Excel を待つ。作れなければ、理由を投げる */
+  finished(): Promise<Result>;
+  /** 原稿の欄を出す。what は、そのスタイルで出している所へ動かすとき */
+  toText(what?: Sample | "body"): void;
+  /** 文書情報の欄を出す */
+  toInfo(): void;
+  /** 同じ見た目で、別の仕様書を書き始める */
+  another(): void;
+  /** テーマの見本を、作ったままの内容に戻す */
+  reset(): void;
+  /** テーマの一覧と、選んだテーマに替えること */
+  looks(side: Orientation, note: boolean, go: (s: Start, made: { form: Form; plan: Plan }) => void): Promise<HTMLElement[]>;
+  wear(s: Start, made: { form: Form; plan: Plan }): void;
   changed(redraw?: boolean): void;
   choose(id: Pick): void;
   /** 変数の見当を付け直す */
@@ -121,10 +141,10 @@ const COLORS: [string, string][] = [["1F3864", "紺"], ["1F5FB0", "青"], ["1764
 
 function whole(d: Desk): HTMLElement[] {
   const { form, plan } = d, { look, bars } = plan, keys = [...new Set(["title", ...placeholders(form, plan)])];
-  const area = h("textarea", { id: "sample", spellcheck: false, value: d.own ?? d.result?.kit.sample ?? "", "aria-label": "サンプル原稿", oninput: () => { d.own = area.value; d.changed(); } });
   return [
     head("テーマ全体", "すべてのページに反映されます。キャンバスやレイヤーで選択すると、そのプロパティに切り替わります"),
     ...(d.comparing ? differences(d) : []),
+    d.doc && themes(d),
     part(h("h3", {}, "テーマカラー"),
       h("div", { className: "colors", role: "group", "aria-label": "テーマカラーのプリセット" }, COLORS.map(([c, name]) => { const b = h("button", { type: "button", "aria-label": name, title: name, "aria-pressed": String(mainColor(plan) === c), onclick: () => { recolor(plan, c); d.changed(true); } }); b.style.background = `#${c}`; return b; })),
       color("カスタムカラー", mainColor(plan), (v) => { recolor(plan, v); d.changed(true); }), h("p", { className: "hint" }, "章の見出しの色です。同じ系統の色も、表紙と一緒に変わります")),
@@ -133,22 +153,32 @@ function whole(d: Desk): HTMLElement[] {
     bars && fold("bars", "ヘッダーとフッター", undefined, h("p", { className: "hint" }, "印刷時に、用紙の上と下に出力します。キャンバスには表示されません。{{title}} のような変数と、ページ番号の {{page}}、総ページ数の {{pages}} が使えます"),
       ([["header", "上"], ["footer", "下"]] as const).map(([bar, name]) => ([["left", "左"], ["center", "中央"], ["right", "右"]] as const).map(([at, where]) =>
         field(`${name}の${where}`, h("input", { value: bars[bar][at], className: "half", oninput: (e: Event) => { bars[bar][at] = (e.target as HTMLInputElement).value; d.changed(); } }), true)))),
-    fold("values", "変数のサンプル値", `${keys.length} 個`, h("p", { className: "hint" }, "プレビュー用の値です。実際の文書では、Markdown の front matter に書きます"), h("div", { className: "values" }, keys.flatMap((k) => [
+    d.own !== undefined ? part(h("h3", {}, "文書情報"), h("p", { className: "hint" }, "題名、作成者、文書番号などです。表紙やページ枠に入ります"), h("div", { className: "row tight" }, button("文書情報を編集", () => d.toInfo()))) : fold("values", "変数のサンプル値", `${keys.length} 個`, h("p", { className: "hint" }, "プレビュー用の値です。実際の文書では、Markdown の front matter に書きます"), h("div", { className: "values" }, keys.flatMap((k) => [
       h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
       h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; d.changed(); } }),
     ]))),
-    fold("sample", "サンプル原稿", d.own === undefined ? undefined : "編集済み", h("p", { className: "hint" }, "自分の文書に書き換えて、プレビューを試せます。Mermaid の図も変換します。画像は、Studio では枠だけになります。"), area,
-      d.own !== undefined && h("button", { type: "button", className: "link", onclick: () => { d.own = undefined; d.changed(true); } }, "元のサンプルに戻す")),
+    !d.doc && part(h("h3", {}, "原稿"), h("p", { className: "hint" }, d.own === undefined ? "プレビューには、テーマから作った見本を使っています。自分の文書に書き換えて試せます" : "プレビューに使う原稿を、編集しています"),
+      h("div", { className: "row tight" }, button("原稿を編集", () => d.toText()), d.own !== undefined && button("元の見本に戻す", () => d.reset()))),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
       ["テキストを編集", "ダブルクリック、Enter"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
     ] as const).flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))),
   ].filter((x) => x !== false && x !== undefined) as HTMLElement[];
 }
+/** テーマを選び直す欄。一覧は、開いたときに1度だけ作る */
+const shelves = new Map<Orientation, HTMLElement>();
+function themes(d: Desk): HTMLElement {
+  const side = d.form.sheets[0]?.orientation ?? "portrait";
+  let list = shelves.get(side);
+  if (!list) shelves.set(side, list = h("ul", { className: "looks" }));
+  const shelf = list, box = fold("themes", "テーマを変更", undefined, h("p", { className: "hint" }, "原稿はそのままで、見た目だけが変わります。色やパーツの編集も、選んだテーマのものになります"), shelf);
+  box.addEventListener("toggle", () => { if ((box as HTMLDetailsElement).open && !shelf.childElementCount) void d.looks(side, false, (s, made) => d.wear(s, made)).then((items) => shelf.replaceChildren(...items)); });
+  return box;
+}
 function differences(d: Desk): HTMLElement[] {
   const notes = [...(d.result?.kit.notes ?? []), ...(d.result?.warnings ?? [])];
   return [part(h("h3", {}, "元の様式との差分"), notes.length ? h("ul", { className: "notes" }, notes.map((n) => h("li", {}, n))) : h("p", { className: "hint" }, d.result ? "差分はありません" : "変換が終わると、ここに表示します"),
-    h("details", { "data-name": "always" }, h("summary", {}, h("span", {}, "常に差分になるもの")), h("ul", { className: "notes" }, ["本文は、サンプル原稿です", "図形の影、角の丸み、グラフはインポートしません", "目次の段組みと、見出し番号の形式は Masugrid のものになります", "数式は、変数か元の値に置き換えます"].map((n) => h("li", {}, n)))))];
+    h("details", { "data-name": "always" }, h("summary", {}, h("span", {}, "常に差分になるもの")), h("ul", { className: "notes" }, ["本文は、原稿の内容です", "図形の影、角の丸み、グラフはインポートしません", "目次の段組みと、見出し番号の形式は Masugrid のものになります", "数式は、変数か元の値に置き換えます"].map((n) => h("li", {}, n)))))];
 }
 
 // ---- ページ
@@ -163,8 +193,12 @@ function cover(d: Desk): HTMLElement[] {
     part(h("h3", {}, "印刷範囲"), h("p", { className: "hint" }, auto ? "用紙の1ページ分に合わせています。内容が少なくても、ページの下端までが範囲です" : "この範囲を、1ページに収めて印刷します"),
       stepper("縦（行）", area.rows, [5, 300], (rows) => set({ rows })), stepper("横（列）", area.cols, [5, 150], (cols) => set({ cols })),
       !auto && h("div", { className: "row" }, button("1ページ分に戻す", () => { delete plan.area[sheet]; d.changed(true); }))),
+    info(d, "題名や作成者は、原稿の文書情報から入ります"),
   ];
 }
+const info = (d: Desk, note: string) => part(...(d.own === undefined ? [] : [h("h3", {}, "文書情報"), h("p", { className: "hint" }, note), h("div", { className: "row tight" }, button("文書情報を編集", () => d.toInfo()))]));
+/** 選んだ本文の所を、原稿で開く */
+const write = (d: Desk, what: Sample | "body") => h("button", { type: "button", className: "link", onclick: () => d.toText(what) }, "原稿のこの場所を編集");
 const gaps = (d: Desk) => [
   stepper("左の余白（セル）", d.plan.left, [0, 20], (v) => { d.plan.left = v; d.changed(); }),
   stepper("右の余白（セル）", d.plan.right, [0, 20], (v) => { d.plan.right = v; d.changed(); }),
@@ -186,7 +220,7 @@ const rename = (d: Desk, at: { label: string }) => part(h("h3", {}, "シート�
 function history(d: Desk): HTMLElement[] {
   const { history } = d.plan.look;
   if (!history.use) return off(d, "変更履歴", "いつ、誰が、どこを変えたかの表です。原稿に書いた履歴を出力します", "history");
-  return [head("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿に書きます"), rename(d, history),
+  return [head("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の文書情報に書きます"), rename(d, history), info(d, "変更履歴の行は、文書情報で追加します"),
     part(h("h3", {}, "表"), stepper("行数（空行を含む）", history.rows, [0, 60], (v) => { history.rows = v; d.changed(); }), columns(d), h("p", { className: "hint" }, "色と線は「表」のスタイルと同じです"), link(d, "table", "表のスタイルを編集"))];
 }
 function toc(d: Desk): HTMLElement[] {
@@ -203,7 +237,7 @@ const from = (d: Desk, what: Sample) => hasOriginal(d.plan) && part(h("p", { cla
 
 function body(d: Desk): HTMLElement[] {
   const { look } = d.plan;
-  return [head("本文", "すべてのページの本文に反映されます"),
+  return [head("本文", "すべてのページの本文に反映されます"), part(write(d, "body")),
     part(h("h3", {}, "テキスト"), stepper("サイズ", look.size, [8, 14], (v) => { look.size = v; d.changed(); }, 0.5), color("色", look.color, (v) => { look.color = v; d.changed(); }), link(d, undefined, "フォントは「テーマ全体」で変更します")),
     ...(d.plan.body >= 0 ? [part(h("h3", {}, "本文の余白"), gaps(d))] : [])];
 }
@@ -211,6 +245,7 @@ function heading(d: Desk, i: number): HTMLElement[] {
   const x = d.plan.look.headings[i]!, id = `h${i + 1}` as "h1" | "h2" | "h3", set = (over: Partial<typeof x>) => { Object.assign(x, over); d.changed(); };
   return [
     head(`見出し${i + 1}`, `原稿の ${"#".repeat(i + 1)} の行です。同じレベルの見出しすべてに反映されます`),
+    part(write(d, id)),
     from(d, id) || undefined,
     part(h("h3", {}, "テキスト"), stepper("サイズ", x.size, [6, 40], (v) => set({ size: v })), check("太字", x.bold, (v) => set({ bold: v })), color("色", x.color, (v) => set({ color: v }))),
     part(h("h3", {}, "サイズ"), stepper("高さ（行）", x.rows, [1, 5], (v) => set({ rows: v })), stepper("インデント（セル）", x.indent, [0, 5], (v) => set({ indent: v }))),
@@ -221,13 +256,15 @@ function table(d: Desk): HTMLElement[] {
   const { table: t } = d.plan.look, set = (over: Partial<typeof t>) => { Object.assign(t, over); d.changed(); };
   return [
     head("表", "変更履歴を含む、すべての表に反映されます"),
+    part(write(d, "table")),
     from(d, "table") || undefined,
     part(h("h3", {}, "見出し行"), maybeColor("塗り", t.headFill, (v) => set({ headFill: v })), color("テキストの色", t.headColor, (v) => set({ headColor: v })), check("太字", t.headBold, (v) => set({ headBold: v })), check("中央揃え", t.headAlign === "center", (v) => set({ headAlign: v ? "center" : "column" }))),
     part(h("h3", {}, "線"), line("種類", t.line, (v) => set({ line: v as typeof t.line }), false), color("色", t.lineColor, (v) => set({ lineColor: v })), check("縦の線", t.sides, (v) => set({ sides: v }))),
   ].filter((x) => x !== undefined);
 }
 const FIELDS: [string, string][] = [["no", "通し番号"], ["version", "版"], ["date", "日付"], ["kind", "区分"], ["place", "箇所"], ["description", "内容"], ["reason", "理由"], ["author", "担当"], ["approver", "承認"], ["reviewer", "確認"]];
-const STANDARD: Column[] = [["版", "version", 4], ["日付", "date", 5], ["担当", "author", 5], ["改訂内容", "description", 16]].map(([label, field, width]) => ({ label, field, width, align: "left" }) as Column);
+/** 列を決めていないテーマの、変更履歴の列 */
+export const STANDARD: Column[] = [["版", "version", 4], ["日付", "date", 5], ["担当", "author", 5], ["改訂内容", "description", 16]].map(([label, field, width]) => ({ label, field, width, align: "left" }) as Column);
 
 function columns(d: Desk): HTMLElement {
   const { history } = d.plan.look, list = history.columns;
@@ -265,32 +302,69 @@ function roles(d: Desk, sheet: number): HTMLElement[] {
 // ---- エクスポートする
 
 /** エクスポートするファイルの名前の、拡張子を除いたもの */
-export const fileBase = (plan: Plan) => xlsxName(plan.name)?.replace(/\.xlsx$/, "") ?? "theme";
+export const fileBase = (name: string, spare = "theme") => xlsxName(name)?.replace(/\.xlsx$/, "") ?? spare;
+/** 原稿と画像。画像があれば、原稿に書いた場所に置いて zip にまとめる */
+function bundle(base: string, text: string, images: Record<string, Uint8Array>): [string, Uint8Array | string, string] {
+  const files: Record<string, Uint8Array> = {};
+  for (const path of pictures(text)) {
+    const data = images[nameOf(path)], at = path.replace(/^\.\//, "");
+    if (data) files[`${base}/${/^[/\\]|^[a-z]+:|(?:^|[/\\])\.\.(?:[/\\]|$)/i.test(at) ? `images/${nameOf(path)}` : at}`] = data;
+  }
+  if (!Object.keys(files).length) return [`${base}.md`, text, "text/markdown"];
+  return [`${base}.zip`, zipSync({ [`${base}/${base}.md`]: strToU8(text), ...files }, { mtime: new Date() }), "application/zip"];
+}
 
 function output(d: Desk): HTMLElement[] {
-  const { form, plan, result } = d, kit = result?.kit, base = fileBase(plan), sample = () => d.own ?? kit!.sample;
-  const status = h("p", { className: "hint", role: "status" });
-  const put = (label: string, className: string, file: () => [string, Uint8Array | string, string], ready = Boolean(result)) => h("button", { type: "button", className: `button ${className}`, disabled: !ready, onclick: () => {
-    const [name, data, type] = file();
-    status.textContent = "";
-    save(name, data, type).then(() => { status.textContent = `${name} をエクスポートしました`; }, (e: unknown) => { status.textContent = e instanceof Error && /[ぁ-ん]/.test(e.message) ? e.message : "保存しませんでした"; });
+  const { form, plan, result } = d, kit = result?.kit, base = fileBase(plan.name);
+  /** テーマと一緒に渡す見本。仕様書の中身は、テーマには入れない */
+  const sample = () => (d.doc ? undefined : d.own) ?? kit!.sample;
+  const put = (label: string, className: string, status: HTMLElement, file: () => Promise<[string, Uint8Array | string, string]> | [string, Uint8Array | string, string], ready = Boolean(result)) => h("button", { type: "button", className: `button ${className}`, disabled: !ready, onclick: async (e: Event) => {
+    const self = e.currentTarget as HTMLButtonElement;
+    status.className = "hint"; status.textContent = "";
+    self.disabled = true;
+    const slow = setTimeout(() => { status.textContent = "作成しています…"; }, 300);
+    try {
+      const [name, data, type] = await file();
+      clearTimeout(slow);
+      await save(name, data, type);
+      status.textContent = `${name} をエクスポートしました`;
+    } catch (e) {
+      const why = e instanceof Error && /[ぁ-んァ-ヶ]/.test(e.message) ? e.message : "";
+      if (why) status.className = "error"; else console.warn(e);
+      status.textContent = why || "保存しませんでした";
+    } finally { clearTimeout(slow); self.disabled = false; }
   } }, label);
+  const told = () => h("p", { className: "hint", role: "status" }), one = told(), two = told();
   const close = h("button", { type: "button", className: "icon", "aria-label": "エクスポートを閉じる", title: "閉じる", onclick: () => d.close() }, icon("close"));
+  const excel = (main: boolean) => put("Excel をエクスポート", main ? "download" : "", main ? one : two, async () => [`${main ? d.base : `${base}-sample`}.xlsx`, (await d.finished()).xlsx!, XLSX], true);
+  const files = h("div", { className: "files" },
+    put("theme.yaml", "", two, () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", two, () => [TEMPLATE, kit!.template, XLSX]), put("sample.md", "", two, () => ["sample.md", sample(), "text/markdown"]));
+  const zip = (main: boolean) => put("テーマをエクスポート（zip）", main ? "download" : "", two, () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sample()) }, { mtime: new Date() }), "application/zip"]);
+  const notes = (kit?.notes.length ?? 0) > 0 && part(h("h3", {}, "注意点"), h("ul", { className: "notes" }, kit!.notes.map((n) => h("li", {}, n))));
+  const post = [h("p", { className: "hint" }, "このテーマを、ギャラリーに投稿して公開できます。GitHub アカウントが必要です。"),
+    h("div", { className: "row" }, h("button", { type: "button", className: "button", id: "post-open", disabled: !kit, "aria-haspopup": "dialog", onclick: () => openPost(form, plan, kit!, d.post) }, "ギャラリーに投稿"))];
+  const usage = [h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。CLI では、次のように使います。"),
+    h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base) ? `"${base}/theme.yaml"` : `${base}/theme.yaml`}`),
+    plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")];
+  const yaml = h("pre", { className: "code", tabIndex: 0 }, kit?.theme ?? "");
+  if (d.doc) return [
+    head("エクスポート", `「${d.name}」を、いまの原稿と見た目で出力します`, close),
+    part(excel(true), one, h("div", { className: "row tight" }, put(Object.keys(d.images).some((k) => pictures(d.own ?? "").some((p) => nameOf(p) === k)) ? "原稿と画像をエクスポート（zip）" : "原稿をエクスポート（.md）", "", one, () => bundle(d.base, d.own ?? "", d.images)))),
+    ...(notes ? [notes] : []),
+    fold("theme-out", "テーマをエクスポート", undefined, h("p", { className: "hint" }, "この見た目を、CLI で使ったり、人に渡したりできます。同封する sample.md は見本で、この仕様書の内容は入りません。表紙やページ枠に直接書いたテキストは入ります。"),
+      field("テーマ名", h("input", { value: plan.name, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) plan.name = v; d.changed(true); } })),
+      h("div", { className: "row" }, zip(false)), two, files, h("h3", { className: "later" }, "使い方"), ...usage),
+    fold("post-out", "テーマギャラリーに投稿", undefined, ...post),
+    fold("yaml", "theme.yaml のプレビュー", undefined, yaml),
+  ];
   return [
     head("エクスポート", `「${plan.name}」のテーマです。テーマ名は、左上で変更できます`, close),
-    part(put("テーマをエクスポート（zip）", "download", () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sample()) }, { mtime: new Date() }), "application/zip"]), status,
-      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md はサンプル原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`),
-      h("div", { className: "files" },
-        put("theme.yaml", "", () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", () => [TEMPLATE, kit!.template, XLSX]),
-        put("sample.md", "", () => ["sample.md", sample(), "text/markdown"]), put("変換後の Excel", "", () => [`${base}-sample.xlsx`, result!.xlsx!, XLSX], Boolean(result?.xlsx))),
-      result && !result.xlsx && (result.broken.length ? h("p", { className: "error" }, `${result.broken[0]!.split(/[:\n]/)[0]}${/^\d/.test(result.broken[0]!) ? "。サンプル原稿を直すと、変換後の Excel をエクスポートできます" : ""}`)
-        : h("p", { className: "hint", role: "status" }, "図を描いています。終わると、変換後の Excel をエクスポートできます"))),
-    part(h("h3", {}, "使い方"), h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。CLI では、次のように使います。"),
-      h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base) ? `"${base}/theme.yaml"` : `${base}/theme.yaml`}`),
-      plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")),
-    ...((kit?.notes.length ?? 0) > 0 ? [part(h("h3", {}, "注意点"), h("ul", { className: "notes" }, kit!.notes.map((n) => h("li", {}, n))))] : []),
-    part(h("h3", {}, "テーマギャラリー"), h("p", { className: "hint" }, "エクスポートせずに、このまま投稿して公開することもできます。GitHub アカウントが必要です。"),
-      h("div", { className: "row" }, h("button", { type: "button", className: "button", id: "post-open", disabled: !kit, "aria-haspopup": "dialog", onclick: () => openPost(form, plan, kit!, d.post) }, "ギャラリーに投稿"))),
-    fold("yaml", "theme.yaml のプレビュー", undefined, h("pre", { className: "code", tabIndex: 0 }, kit?.theme ?? "")),
+    part(zip(true), two,
+      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md は見本の原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`), files),
+    part(h("h3", {}, "Excel"), h("p", { className: "hint" }, "いまプレビューしている内容を、Excel にします。"), h("div", { className: "row tight" }, excel(false), button("このテーマで仕様書を書く", () => d.another()))),
+    part(h("h3", {}, "使い方"), ...usage),
+    ...(notes ? [notes] : []),
+    part(h("h3", {}, "テーマギャラリー"), ...post),
+    fold("yaml", "theme.yaml のプレビュー", undefined, yaml),
   ];
 }
