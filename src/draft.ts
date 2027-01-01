@@ -45,6 +45,10 @@ export function toFile(draft: Draft): Uint8Array {
 export function fromFile(data: Uint8Array): Draft {
   let zip: Record<string, Uint8Array>, all: { app?: unknown; version?: unknown; draft?: unknown };
   try { zip = unzipSync(data); } catch { throw new SpecError("zip を読めません"); }
+  if (!zip[MAIN]) { // Safari が勝手に展開したフォルダーを圧縮し直すと、中身が1つ下の階に入る
+    const at = Object.keys(zip).find((n) => n.endsWith(`/${MAIN}`) && n.split("/").length === 2)?.slice(0, -MAIN.length);
+    if (at) zip = Object.fromEntries(Object.entries(zip).filter(([n]) => n.startsWith(at)).map(([n, data]) => [n.slice(at.length), data]));
+  }
   if (!zip[MAIN]) throw new SpecError(Object.keys(zip).some((n) => n.endsWith("theme.yaml")) ? "書き出したテーマの zip です。「作りかけをファイルに保存」で保存した zip を選んでください" : "作りかけのファイルではありません");
   try { all = JSON.parse(strFromU8(zip[MAIN])) as typeof all; } catch { throw new SpecError("ファイルが壊れています"); }
   if (all?.app !== APP) throw new SpecError("作りかけのファイルではありません");

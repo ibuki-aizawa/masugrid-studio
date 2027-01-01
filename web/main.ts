@@ -800,7 +800,7 @@ function menu(open: boolean): void {
     box.replaceChildren(
       h("p", {}, source),
       item("はじめの画面に戻る", () => go(false), "作りかけは残ります"), h("hr"),
-      item("作りかけをファイルに保存", () => void saveDraft()), item("作りかけや様式を開く", () => picker.click()), h("hr"),
+      item("作りかけをファイルに保存", () => void saveDraft()), item("作りかけや様式を開く", () => anyPicker.click()), h("hr"),
       ...[...document.querySelectorAll<HTMLAnchorElement>(".top-nav a")].map((a) => h("a", { href: a.href, target: "_blank", rel: "noopener" }, a.textContent)), h("hr"),
       item($("mode").title || "画面の明るさ", () => $("mode").click()),
     );
@@ -870,6 +870,8 @@ $("example").addEventListener("click", () => void open("画面設計書", SAMPLE
 const draftPicker = $("draft-picker") as HTMLInputElement;
 $("draft-open").addEventListener("click", () => draftPicker.click());
 draftPicker.addEventListener("change", () => { void pickFile(draftPicker.files?.[0], "draft-refused"); draftPicker.value = ""; });
+const anyPicker = $("any-picker") as HTMLInputElement; // 編集中のメニューから。作りかけも様式も選べる
+anyPicker.addEventListener("change", () => { void pickFile(anyPicker.files?.[0]); anyPicker.value = ""; });
 document.addEventListener("visibilitychange", () => { if (document.hidden) void flush(); else if (!$("home").hidden) void drawKept(); });
 addEventListener("pagehide", () => void flush());
 // 書き終わっていない間と、保存できていないときだけ、閉じる前に確かめる

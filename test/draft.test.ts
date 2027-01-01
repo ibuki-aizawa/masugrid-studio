@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { SpecError } from "../masugrid/src/index.ts";
 import { build } from "../src/build.ts";
 import { fromFile, sound, toFile, type Draft } from "../src/draft.ts";
@@ -44,4 +44,19 @@ test("作りかけではないファイルは、理由を付けて断る", async
   why(zip({ app: "masugrid-studio", version: 99, draft }), /新しい版/);
   why(zip({ app: "masugrid-studio", version: 1, draft: { ...draft, form: { sheets: [] } } }), /壊れています/);
   why(zip({ app: "masugrid-studio", version: 1, draft: { a: { $file: "files/0" } } }), /壊れています/);
+});
+
+test("展開されたフォルダーを圧縮し直した zip も開ける", async () => {
+  const draft = await made();
+  draft.plan.parts.push(logo("p1"));
+  const inner = unzipSync(toFile(draft));
+  const again = zipSync({ ...Object.fromEntries(Object.entries(inner).map(([n, data]) => [`白紙-作りかけ/${n}`, data])), "__MACOSX/白紙-作りかけ/._draft.json": strToU8("x") });
+  assert.deepEqual(fromFile(again), draft);
+});
+
+test("ファイルを選ぶ画面で、入口は作りかけを、メニューは作りかけと様式を選べる", async () => {
+  const html = await readFile(join(import.meta.dirname, "../web/index.html"), "utf8");
+  const accept = (id: string) => html.match(new RegExp(`id="${id}" accept="([^"]+)"`))![1]!.split(",");
+  assert.ok(accept("draft-picker").includes(".zip"));
+  assert.ok([".zip", ".xlsx"].every((e) => accept("any-picker").includes(e)));
 });
