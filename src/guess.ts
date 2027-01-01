@@ -1,4 +1,4 @@
-// 様式のどのシートが表紙でどこがページ枠か、どのマスに何を差し込むかを、最初に見当を付ける。
+// 様式のどのシートが表紙でどこがページ枠か、どのセルに何を差し込むかを、最初に見当を付ける。
 // 当たらないこともあるので、結果はすべて画面から直せる形(Plan)にする。
 import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range } from "./read.ts";
 import { keyOf, normalize, used } from "./keys.ts";
@@ -6,6 +6,8 @@ import type { Part } from "./parts.ts";
 import { guessLook, type Look } from "./style.ts";
 
 /** テーマ一式を作るための決めごと。画面で直せるのは、この中身だけ */
+/** 元の様式を持っていて、比べたりスタイルを写したりできるか */
+export const hasOriginal = (plan: Plan): boolean => !plan.base && !plan.more;
 export interface Plan {
   name: string;
   /** 表紙とページ枠にするシートの番号。使わなければ -1 */
@@ -14,28 +16,30 @@ export interface Plan {
   frame: number;
   /** 本文を置く左端の列と、右端に空ける列の数 */
   left: number; right: number;
-  /** マスやテキストボックスに入れる文字。itemId から引く。元の文字のままなら載せない */
+  /** セルやテキストボックスに入れる文字。itemId から引く。元の文字のままなら載せない */
   texts: Record<string, string>;
-  /** 見本の原稿に入れる値。様式に書かれていた文字を使う */
+  /** サンプル原稿に入れる値。様式に書かれていた文字を使う */
   samples: Record<string, string>;
   look: Look;
-  /** 画面で足した部品と、様式から動かした部品。あとのものほど上に重なる */
+  /** 画面で足したパーツと、様式から動かしたパーツ。あとのものほど上に重なる */
   parts: Part[];
-  /** 消したか、部品にして動かした、様式のマスや図形の itemId */
+  /** 消したか、パーツにして動かした、様式のセルや図形の itemId */
   gone: string[];
   /** 表紙の印刷範囲。シートの番号から引く。なければ、紙1ページ分 */
   area: Record<number, { rows: number; cols: number }>;
-  /** もとにしたテーマの設定。画面で直さないところは、このまま書き出す */
+  /** もとにしたテーマの設定。画面で直さないところは、このままエクスポートする */
   base?: Record<string, unknown>;
-  /** ページの上と下に印刷する文字。様式を取り込んだときは、様式のものを使う */
+  /** 様式をインポートしてエクスポートしたテーマを開き直したときの、もとの設定。このときは、元の様式を持っていない */
+  more?: Record<string, unknown>;
+  /** ページの上と下に印刷する文字。様式をインポートしたときは、様式のものを使う */
   bars?: Record<"header" | "footer", Record<"left" | "center" | "right", string>>;
 }
 
-/** 文字を差し込めるもの。マス(結合を含む)か、テキストボックス */
+/** 文字を差し込めるもの。セル(結合を含む)か、テキストボックス */
 export interface Item { id: string; sheet: number; text: string; formula?: string; range?: Range; shape?: number; picture?: number; empty: boolean }
 export const itemId = (sheet: number, what: Range | number) => (typeof what === "number" ? `${sheet}/box${what}` : `${sheet}/${what.row},${what.col}`);
 
-/** 結合をまとめたマスを、上の行から順に並べる */
+/** 結合をまとめたセルを、上の行から順に並べる */
 export function blocks(s: FormSheet, rows = s.rowPx.length): { range: Range; text: string; formula?: string }[] {
   const merged = new Map(s.merges.map((m) => [`${m.row},${m.col}`, m]));
   const covered = new Set<string>();
@@ -46,7 +50,7 @@ export function blocks(s: FormSheet, rows = s.rowPx.length): { range: Range; tex
   }).sort((a, b) => a.range.row - b.range.row || a.range.col - b.range.col);
 }
 
-/** 画面で選べるもの。空のマスは、結合されているか罫線で囲まれているものだけ */
+/** 画面で選べるもの。空のセルは、結合されているか罫線で囲まれているものだけ */
 export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame" | "gone">, sheet: number): Item[] {
   const s = form.sheets[sheet];
   if (!s || (sheet !== plan.cover && sheet !== plan.body)) return [];
@@ -90,7 +94,7 @@ function guessCover(form: Form): number {
   return big >= 16 && blocks(s).filter((b) => b.text).length < 30 ? first : -1;
 }
 
-/** 行の並びを見比べるための文字列。数式の結果はシートごとに違うので、数式があることだけを使う */
+/** 行の並びを比較するための文字列。数式の結果はシートごとに違うので、数式があることだけを使う */
 function signature(s: FormSheet, row: number): string {
   const parts: string[] = [String(s.rowPx[row])];
   for (let c = 0; c < s.colPx.length; c++) {
@@ -150,15 +154,15 @@ export function guessLeft(s: FormSheet, frame: number): number {
   return cols.length ? Math.min(5, Math.max(0, Math.min(...cols))) : 1;
 }
 
-// ---- 差し込み
+// ---- 変数
 
-/** 様式を見て、差し込みを plan.texts と plan.samples に入れる */
+/** 様式を見て、変数を plan.texts と plan.samples に入れる */
 export function guessTexts(form: Form, plan: Plan): void {
   const set = (id: string, text: string, key: string, sample: string) => {
     plan.texts[id] = text;
     if (sample.trim() && !plan.samples[key]) plan.samples[key] = sample.trim();
   };
-  // 表紙から順に決め、枠の数式が表紙のマスを指していれば、同じ項目にする
+  // 表紙から順に決め、枠の数式が表紙のセルを指していれば、同じ項目にする
   for (const sheet of [plan.cover, plan.body]) {
     const s = form.sheets[sheet];
     if (!s) continue;
@@ -176,7 +180,7 @@ export function guessTexts(form: Form, plan: Plan): void {
       if (target && plan.texts[target]) { plan.texts[item.id] = plan.texts[target]; continue; }
       if (!item.range) continue;
 
-      // 左にある見出し。間に別のマスを挟むのは、日付と名前が並ぶ「作成」と「変更」だけ
+      // 左にある見出し。間に別のセルを挟むのは、日付と名前が並ぶ「作成」と「変更」だけ
       const r = item.range;
       const row = cells.filter((c) => c.range!.row <= r.row && c.range!.row + c.range!.rows > r.row && c.range!.col < r.col && (c.text || c.formula !== undefined || c.range!.cols > 1));
       const near = row.findLastIndex((c) => label(c) !== undefined);
@@ -188,7 +192,7 @@ export function guessTexts(form: Form, plan: Plan): void {
         if (pair) { const k = between === 0 ? (word === "作成" ? "date" : "updated") : key; set(item.id, `{{${k}}}`, k, item.text); continue; }
         if (between === 0 && !(item.empty && (stamps.has(key) || r.cols < 2))) { set(item.id, `{{${key}}}`, key, item.text); continue; }
       }
-      // 上にある見出し。空のマスは押印欄のことが多いので、文字か数式があるときだけ
+      // 上にある見出し。空のセルは押印欄のことが多いので、文字か数式があるときだけ
       const above = cells.find((c) => c.range!.col === r.col && c.range!.row + c.range!.rows === r.row && label(c));
       const heads = cells.filter((c) => c.range!.row === above?.range!.row && label(c)).length;
       if (above && !item.empty && (item.formula !== undefined || (heads > 1 && /\d/.test(item.text.normalize("NFKC"))))) { const key = label(above)!; set(item.id, `{{${key}}}`, key, item.text); continue; }
@@ -241,7 +245,7 @@ function written(form: Form): Map<string, string> {
   return out;
 }
 
-/** 1つのマスの中に、見出しと値、または [会社名] のような印があるもの */
+/** 1つのセルの中に、見出しと値、または [会社名] のような印があるもの */
 function inside(text: string): { text: string; keys: [string, string][] } | undefined {
   const keys: [string, string][] = [];
   const marked = text.replace(/[\[［<＜〔]\s*([^\[\]［］【】<>＜＞〔〕\n]{1,20}?)\s*[\]］>＞〕]/g, (all, word: string) => {
@@ -258,7 +262,7 @@ function inside(text: string): { text: string; keys: [string, string][] } | unde
   return key ? { text: `${pair[1]}{{${key}}}`, keys: [[key, pair[2]!]] } : undefined;
 }
 
-/** 数式が、ほかのシートの1つのマスだけを指しているとき、そのマスの itemId */
+/** 数式が、ほかのシートの1つのセルだけを指しているとき、そのセルの itemId */
 function pointed(form: Form, formula: string): string | undefined {
   const all = [...formula.replaceAll('INDIRECT("', "").matchAll(/(?:'([^']+)'|([^\s!'"(),=<>&+*/-]+))!\$?([A-Z]{1,3})\$?(\d+)/g)].map((m) => ({ sheet: m[1] ?? m[2]!, ref: `${Number(m[4]) - 1},${[...m[3]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1}` }));
   if (new Set(all.map((a) => `${a.sheet}!${a.ref}`)).size !== 1) return undefined;

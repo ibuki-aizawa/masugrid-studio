@@ -1,8 +1,8 @@
-// 差し込みの項目。様式に書かれた見出しの言葉から、どの項目を入れるマスかを決める。
+// 変数の項目。様式に書かれた見出しの言葉から、どの項目を入れるセルかを決める。
 
 export interface Key { key: string; label: string; example: string; words?: RegExp }
 
-/** 上にあるものほど先に試す。example は、見本の原稿に入れる値 */
+/** 上にあるものほど先に試す。example は、サンプル原稿に入れる値 */
 export const KEYS: Key[] = [
   { key: "subtitle", label: "副題", example: "基本設計書", words: /^(副題|サブタイトル)$/ },
   { key: "document_id", label: "文書番号", example: "DOC-001", words: /^(文書|ドキュメント|資料|管理|設計書|書類)(番号|ID|NO|コード)$/ },
@@ -39,5 +39,5 @@ export function keyOf(label: string): string | undefined {
 export const labelOf = (key: string) => KEYS.find((k) => k.key === key)?.label ?? key;
 export const exampleOf = (key: string) => KEYS.find((k) => k.key === key)?.example ?? labelOf(key);
 
-/** 文字の中の差し込みを、出てくる順に取り出す */
+/** 文字の中の変数を、出てくる順に取り出す */
 export const used = (text: string) => [...text.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)].map((m) => m[1]!);

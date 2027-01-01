@@ -12,7 +12,7 @@ export interface Kit {
   data: Json;
   /** 元の様式と違うところ、写せなかったもの */
   notes: string[];
-  /** 置けなかった部品の id */
+  /** 置けなかったパーツの id */
   lost: string[];
 }
 
@@ -45,7 +45,7 @@ export function build(form: Form, plan: Plan): Kit {
 
 type Work = Pick<FormSheet, "cells" | "merges" | "colPx" | "rowPx" | "pictures">;
 
-/** 差し込みを入れたあとの、セルの中身。項目に置き換えないマスは、文字ごとの書式も残す */
+/** 変数を入れたあとの、セルの中身。項目に置き換えないセルは、文字ごとの書式も残す */
 function filled(s: FormSheet, sheet: number, plan: Plan, rows: number): Work {
   const cells = new Map<string, Cell>();
   for (const [k, c] of s.cells) {
@@ -60,7 +60,7 @@ function filled(s: FormSheet, sheet: number, plan: Plan, rows: number): Work {
   return { cells, merges: s.merges.filter((m) => m.row + m.rows <= rows), colPx: s.colPx, rowPx: s.rowPx.slice(0, rows), pictures: s.pictures.filter((p) => p.row < rows) };
 }
 
-/** 部品のうち画像を、シートに貼る */
+/** パーツのうち画像を、シートに貼る */
 function pin(w: Work, plan: Plan, sheet: number): void {
   const xs = starts(w.colPx), ys = starts(w.rowPx);
   for (const p of plan.parts) {
@@ -74,7 +74,7 @@ function coverSheet(form: Form, plan: Plan, notes: string[], gone: string[]): Sh
   const s = current(form, plan, plan.cover)!;
   let w = filled(s, plan.cover, plan, s.rowPx.length);
   const shapes = place(s, plan.cover, plan, s.rowPx.length, notes);
-  // 表紙はマスの大きさがそろっていなくてよいので、テキストボックスの端に合わせてマスを切り足す
+  // 表紙はセルの大きさがそろっていなくてよいので、テキストボックスの端に合わせてセルを切り足す
   w = recut(w, cuts(starts(w.colPx), shapes.flatMap(({ x }) => [x.x, x.x + x.width])), cuts(starts(w.rowPx), shapes.flatMap(({ x }) => [x.y, x.y + x.height])));
   for (const x of layered(shapes)) if (!putShape(w, x, s.name, notes) && x.id) gone.push(x.id);
   pin(w, plan, plan.cover);
@@ -88,7 +88,7 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): She
   const frame = Math.min(plan.frame, s.rowPx.length);
   let w = filled(s, plan.body, plan, frame);
   const cut = s.merges.filter((m) => m.row < frame && m.row + m.rows > frame);
-  if (cut.length) notes.push(`「${s.name}」の枠の行数が、結合したマスの途中で終わっています。枠の行数を直してください`);
+  if (cut.length) notes.push(`「${s.name}」の枠の行数が、結合したセルの途中で終わっています。枠の行数を変更してください`);
   let left = plan.left, right = plan.right;
   if (!isEven(s)) {
     const total = s.colPx.reduce((a, b) => a + b, 0);
@@ -98,7 +98,7 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): She
     right = Math.max(right ? 1 : 0, n - Math.round((xs[Math.max(0, xs.length - 1 - right)]! / total) * n));
     w = recut(w, grid.map(Math.round), starts(w.rowPx));
     w.colPx = Array.from({ length: n }, () => Math.round(total / n));
-    notes.push(`「${s.name}」は列の幅がそろっていないので、${w.colPx[0]}px の方眼に置き直しました。縦の線が最大 ${Math.ceil(total / n / 2)}px ずれます`);
+    notes.push(`「${s.name}」は列の幅がそろっていないので、${w.colPx[0]}px のグリッドに変換しました。縦の線が最大 ${Math.ceil(total / n / 2)}px ずれます`);
   }
   for (const x of layered(place(s, plan.body, plan, frame, notes))) if (!putShape(w, x, s.name, notes) && x.id) gone.push(x.id);
   gone.push(...plan.parts.filter((p) => p.sheet === plan.body && p.y >= starts(s.rowPx)[frame]! - 2).map((p) => p.id));
@@ -108,10 +108,10 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): She
   const cols = w.colPx.length;
   const usual = common(s.rowPx.slice(frame)) ?? 20, least = Math.ceil((plan.look.size * 1.35 * 4) / 3), most = Math.floor(pageHeight(s, w) / 21);
   const px = Math.max(least, Math.min(usual, most));
-  if (least > most) throw new Error("1ページに本文が20行入りません。本文の文字を小さくするか、枠の行数を減らしてください");
-  if (px !== usual) notes.push(`本文の1行の高さを、元の ${usual}px から ${px}px に変えました。${px > usual ? "文字が欠けないようにするためです" : "1ページに20行以上入れるためです"}`);
+  if (least > most) throw new Error("1ページに本文が20行入りません。本文のテキストを小さくするか、枠の行数を減らしてください");
+  if (px !== usual) notes.push(`本文の1行の高さを、元の ${usual}px から ${px}px に変えました。${px > usual ? "テキストが欠けないようにするためです" : "1ページに20行以上入れるためです"}`);
   const width = cols - left - right;
-  if (width < 20) throw new Error(`本文の幅が ${width} マスしかありません。20マス以上になるように、本文の左端と右の空きを減らしてください`);
+  if (width < 20) throw new Error(`本文の幅が ${width} セルしかありません。20セル以上になるように、本文の左右の余白を減らしてください`);
   const rowsBelow = 3;
   w.rowPx = [...w.rowPx, ...Array.from({ length: rowsBelow }, () => px)];
   w.cells.set(`${frame},${left}`, { value: "{{body}}", style: { font: { name: plan.look.font, size: plan.look.size, color: plan.look.color }, v: "center" } });
@@ -126,7 +126,7 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): She
   }
   if (bottom) for (let c = 0; c < cols; c++) line(w.cells, frame + rowsBelow - 1, c, { bottom });
   unable(s, notes);
-  if (!PAPERS[s.paper]) notes.push(`「${s.name}」の用紙の大きさには対応していないので、A4 にします`);
+  if (!PAPERS[s.paper]) notes.push(`「${s.name}」の用紙サイズには対応していないので、A4 にします`);
   return sheetData(BODY, s, w, frame);
 }
 
@@ -155,12 +155,12 @@ function sheetData(name: string, s: FormSheet, w: Work, titleRows: number): Shee
 function unable(s: FormSheet, notes: string[]): void {
   const { charts, images, validations, conditional, comments } = s.lost;
   const list = [charts && `グラフ ${charts} 個`, images > 0 && `画像 ${images} 個`, validations && "入力規則", conditional && "条件付き書式", comments && "コメント"].filter(Boolean);
-  if (list.length) notes.push(`「${s.name}」の${list.join("、")}は写せません`);
+  if (list.length) notes.push(`「${s.name}」の${list.join("、")}はインポートできません`);
 }
 
-// ---- マスの切り直し
+// ---- セルの切り直し
 
-/** マスの境目に、足したい位置を加える。近い境目があれば、そちらに寄せる */
+/** セルの境目に、足したい位置を加える。近い境目があれば、そちらに寄せる */
 function cuts(lines: number[], extra: number[]): number[] {
   const out = [...lines];
   for (const x of extra) if (x > 0 && x < lines.at(-1)! && !out.some((v) => Math.abs(v - x) < 7)) out.push(Math.round(x));
@@ -192,7 +192,7 @@ function recut(w: Work, xs: number[], ys: number[]): Work {
     if (text) cells.set(`${own.row},${own.col}`, { value: c.value, style: cells.get(`${own.row},${own.col}`)!.style });
     let to = own.cols;
     if (text && !merged.has(k) && !c.style.wrap && c.style.h !== "center" && c.style.h !== "right") {
-      // Excel では、結合していないマスの文字は、右が空いていればはみ出して見える。結合すると切れるので、要る幅まで広げる
+      // Excel では、結合していないセルの文字は、右が空いていればはみ出して見える。結合すると切れるので、要る幅まで広げる
       const need = [...text].reduce((n, ch) => n + (/[ -~｡-ﾟ]/.test(ch) ? 0.55 : 1), 0) * (c.style.font?.size ?? 11) * 1.34 + 6;
       for (let x = col + 1; x < w.colPx.length && xs[own.col + to]! - xs[own.col]! < need && !busy(row, x); x++) to = mx[x + 1]! - own.col;
     }
@@ -207,7 +207,7 @@ function recut(w: Work, xs: number[], ys: number[]): Work {
   return { cells, merges, colPx: gaps(xs), rowPx: gaps(ys), pictures };
 }
 
-/** 範囲の全部のマスに書式を付け、外周にだけ罫線を引く */
+/** 範囲の全部のセルに書式を付け、外周にだけ罫線を引く */
 function paint(cells: Map<string, Cell>, r: Range, style: Style, e: Border): void {
   for (let y = 0; y < r.rows; y++) for (let x = 0; x < r.cols; x++) {
     const border: Border = {};
@@ -231,18 +231,18 @@ function place(s: FormSheet, sheet: number, plan: Plan, rows: number, notes: str
   s.shapes.forEach((x, i) => {
     if (x.y >= bottom - 2 || plan.gone.includes(itemId(sheet, i))) return;
     const rule = !x.text && x.line && (x.height < 3 || x.width < 3);
-    if (isWatermark(x)) { notes.push(`「${s.name}」の透かしのような文字「${short(x.text)}」は写しません`); return; }
+    if (isWatermark(x)) { notes.push(`「${s.name}」の透かしのようなテキスト「${short(x.text)}」はインポートしません`); return; }
     if (!x.plain && !rule) { skipped++; return; }
     out.push({ x, text: plan.texts[itemId(sheet, i)] ?? x.text });
   });
   for (const p of plan.parts) if (p.sheet === sheet && p.y < bottom - 2) for (const x of expand(p, s)) out.push({ x, text: x.text, id: p.id });
-  if (skipped) notes.push(`「${s.name}」の、四角と直線のほかの図形 ${skipped} 個は写せません`);
+  if (skipped) notes.push(`「${s.name}」の、四角と直線のほかの図形 ${skipped} 個はインポートできません`);
   return out;
 }
 
 const edgeOf = (l: NonNullable<Shape["line"]>): Edge => ({ line: l.width >= 2.2 ? "thick" : l.width >= 1.2 ? "medium" : "thin", color: l.color });
 
-/** 図形をマスに置き直す。置けなければ false */
+/** 図形をセルに置き直す。置けなければ false */
 function putShape(w: Work, { x, text }: Placed, sheet: string, notes: string[]): boolean {
   const xs = starts(w.colPx), ys = starts(w.rowPx);
   const [c1, c2, r1, r2] = [nearest(xs, x.x), nearest(xs, x.x + x.width), nearest(ys, x.y), nearest(ys, x.y + x.height)];
@@ -253,19 +253,19 @@ function putShape(w: Work, { x, text }: Placed, sheet: string, notes: string[]):
     return true;
   }
   const r: Range = { row: r1, col: c1, rows: Math.max(1, r2 - r1), cols: Math.max(1, c2 - c1) };
-  if (r.col + r.cols > w.colPx.length || r.row + r.rows > w.rowPx.length) { notes.push(`「${sheet}」の、端からはみ出した図形${text ? `「${short(text)}」` : ""}は写せません`); return false; }
-  const name = text ? `文字「${short(text)}」` : "四角い図形";
+  if (r.col + r.cols > w.colPx.length || r.row + r.rows > w.rowPx.length) { notes.push(`「${sheet}」の、端からはみ出した図形${text ? `「${short(text)}」` : ""}はインポートできません`); return false; }
+  const name = text ? `テキスト「${short(text)}」` : "四角い図形";
   const over = (m: Range) => m.row < r.row + r.rows && m.row + m.rows > r.row && m.col < r.col + r.cols && m.col + m.cols > r.col;
   if (text) {
     const hit = w.merges.some((m) => over(m) && cellText(w.cells.get(`${m.row},${m.col}`)?.value)) ||
       [...w.cells].some(([k, c]) => { const [row, col] = at(k); return cellText(c.value) && over({ row, col, rows: 1, cols: 1 }); });
-    if (hit) { notes.push(`「${sheet}」の${name}は、ほかの文字と重なっているので写せません`); return false; }
+    if (hit) { notes.push(`「${sheet}」の${name}は、ほかのテキストと重なっているのでインポートできません`); return false; }
     w.merges = w.merges.filter((m) => !over(m));
   } else if (x.fill && w.merges.some((m) => over(m) && !w.cells.get(`${m.row},${m.col}`)?.style.fill && (m.row < r.row || m.col < r.col || m.row + m.rows > r.row + r.rows || m.col + m.cols > r.col + r.cols))) {
-    notes.push(`「${sheet}」の塗った四角の端に、文字の部品がかかっています。Excel では、文字のところの塗りが抜けます`);
+    notes.push(`「${sheet}」の塗った四角の端に、テキストのパーツが重なっています。Excel では、テキスト部分の塗りが抜けます`);
   }
   const box: Border = x.border ?? (e ? { left: e, top: e, right: e, bottom: e } : {});
-  if (!text) { // 文字のない四角は、中のマスを残して外周だけ引く
+  if (!text) { // 文字のない四角は、中のセルを残して外周だけ引く
     for (let c = r.col; c < r.col + r.cols; c++) { if (box.top) line(w.cells, r.row, c, { top: box.top }); if (box.bottom) line(w.cells, r.row + r.rows - 1, c, { bottom: box.bottom }); }
     for (let y = r.row; y < r.row + r.rows; y++) { if (box.left) line(w.cells, y, r.col, { left: box.left }); if (box.right) line(w.cells, y, r.col + r.cols - 1, { right: box.right }); }
     if (x.fill) for (let y = 0; y < r.rows; y++) for (let c = 0; c < r.cols; c++) {
@@ -274,7 +274,7 @@ function putShape(w: Work, { x, text }: Placed, sheet: string, notes: string[]):
     }
     return true;
   }
-  // 下にあるマスの塗りと、外周の罫線は残す。文字のところだけ白く抜けないようにする
+  // 下にあるセルの塗りと、外周の罫線は残す。文字のところだけ白く抜けないようにする
   const under = edges(w, r), fill = x.fill ?? w.cells.get(`${r.row},${r.col}`)?.style.fill;
   paint(w.cells, r, { font: x.font, fill, h: x.h, v: x.v, wrap: true, rotation: x.rotation }, { left: box.left ?? under.left, top: box.top ?? under.top, right: box.right ?? under.right, bottom: box.bottom ?? under.bottom });
   w.cells.set(`${r.row},${r.col}`, { value: text, style: w.cells.get(`${r.row},${r.col}`)!.style });
@@ -291,17 +291,17 @@ function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json
   const over = (columns ?? []).reduce((n, c) => n + (c.width ?? 1), 0) - width;
   if (columns && over > 0) { // 本文の幅に入らない分は、いちばん広い列から引く
     const widest = columns.reduce((a, b) => ((b.width ?? 1) > (a.width ?? 1) ? b : a));
-    if ((widest.width ?? 1) - over < 3) throw new Error("改訂履歴の列が、本文の幅に入りません。列の幅を小さくしてください");
+    if ((widest.width ?? 1) - over < 3) throw new Error("変更履歴の列が、本文の幅に入りません。列の幅を小さくしてください");
     columns = columns.map((c) => (c === widest ? { ...c, width: c.width! - over } : c));
-    if (look.history.use) notes.push(`改訂履歴の「${widest.label}」の列を、本文の幅に入るように ${over} マス狭めました`);
+    if (look.history.use) notes.push(`変更履歴の「${widest.label}」の列を、本文の幅に入るように ${over} セル狭めました`);
   }
   const heading = (h: Plan["look"]["headings"][number]) => ({
     size: h.size, bold: h.bold, color: h.color, fill: h.fill, line: h.line, lineColor: h.lineColor, rows: h.rows, barColor: h.barColor, indent: h.indent,
   });
   const below = { size: look.size, bold: false, color: look.color };
-  const { extends: parent = "standard", cover: _, ...base } = plan.base ?? {}; // 表紙は雛形にあるので、cover は書かない
+  const { extends: parent = "standard", cover: _, ...base } = plan.base ?? plan.more ?? {}; // 表紙は雛形にあるので、cover は書かない
   const kept = (base.headings ?? {}) as Record<string, object>;
-  const under = (level: "h4" | "h5" | "h6") => (plan.base ? { ...kept[level], color: (kept[level] as { color?: string } | undefined)?.color ?? look.color } : below);
+  const under = (level: "h4" | "h5" | "h6") => (plan.base ? { ...kept[level], color: (kept[level] as { color?: string } | undefined)?.color ?? look.color } : { ...below, ...kept[level] });
   return merge(base, {
     name: plan.name, extends: parent, excelTemplate: TEMPLATE,
     text: { font: look.font, size: look.size, color: look.color },
@@ -319,7 +319,7 @@ function themeYaml(form: Form, plan: Plan, theme: Json): string {
   const keys = placeholders(form, plan);
   const head = [
     `Masugrid のテーマ。${TEMPLATE} と同じ場所に置いて使う。`,
-    ...(keys.length ? ["原稿の front matter に書く項目:", ...keys.map((k) => `  ${k}: ${labelOf(k)}`)] : []),
+    ...(keys.length ? ["原稿の front matter に書く変数:", ...keys.map((k) => `  ${k}: ${labelOf(k)}`)] : []),
   ].map((l) => `# ${l}\n`).join("");
   return head + stringify(theme, { lineWidth: 0 });
 }
@@ -333,7 +333,7 @@ export function merge(base: Json, over: Json): Json {
   return out;
 }
 
-/** 雛形の中で使っている差し込みの項目。シート名のように自動で入るものは除く */
+/** 雛形の中で使っている変数の項目。シート名のように自動で入るものは除く */
 export function placeholders(form: Form, plan: Plan): string[] {
   const texts: string[] = [];
   for (const sheet of [plan.cover, plan.body]) {
@@ -351,7 +351,7 @@ export function placeholders(form: Form, plan: Plan): string[] {
   return [...keys].sort((a, b) => (order.indexOf(a) + 100) % 100 - (order.indexOf(b) + 100) % 100);
 }
 
-// ---- 見本の原稿
+// ---- サンプル原稿
 
 function sampleDocument(form: Form, plan: Plan): string {
   const { history } = plan.look;

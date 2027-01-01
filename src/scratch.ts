@@ -16,7 +16,7 @@ export const STARTS: Start[] = [
   { id: "minimal", name: "Minimal", note: "白と黒と余白" },
   { id: "formal", name: "Formal", note: "二重線の枠と押印欄" },
   { id: "standard", name: "標準", note: "Masugrid の初めの形", builtin: "standard" },
-  { id: "blank", name: "白紙", note: "題だけを置いた形", builtin: "mono" },
+  { id: "blank", name: "白紙", note: "題名だけ", builtin: "mono" },
 ];
 
 const CELL = 20;
@@ -53,7 +53,7 @@ export function blankForm(orientation: Orientation, gridlines: boolean): Form {
   return { sheets: [sheet("表紙"), sheet("ページ枠")] };
 }
 
-function lookOf(t: Theme): Look {
+export function lookOf(t: Theme): Look {
   const heading = ({ size, bold, color, fill, line, lineColor, rows, barColor, indent }: Theme["headings"]["h1"]): HeadingLook => ({ size, bold, color, fill, line, lineColor, rows, barColor, indent });
   const { headFill, headColor, headBold, headAlign, line, lineColor, sides } = t.table;
   return {
@@ -67,7 +67,7 @@ function lookOf(t: Theme): Look {
   };
 }
 
-// ---- 表紙の部品。Masugrid の雛形なしの表紙(cover.ts)と、同じ組み方にする
+// ---- 表紙のパーツ。Masugrid の雛形なしの表紙(cover.ts)と、同じ組み方にする
 
 const px = (row: number, col: number, rows: number, cols: number) => ({ x: col * CELL, y: row * CELL, width: cols * CELL, height: rows * CELL });
 const make = (box: ReturnType<typeof px>, text: string, font: Font, over: Partial<TextPart> = {}): TextPart => ({ id: partId(), sheet: 0, kind: "text", ...box, text, font, h: "left", v: "center", fill: null, border: {}, ...over });
@@ -150,10 +150,10 @@ function hex([h, s, l]: Hsl): string {
   return [0, 8, 4].map((n) => Math.round(Math.min(1, Math.max(0, c(n))) * 255).toString(16).padStart(2, "0").toUpperCase()).join("");
 }
 
-/** 今の基調の色。章の見出しの塗り、なければ文字の色 */
+/** 今のテーマカラー。章の見出しの塗り、なければ文字の色 */
 export const mainColor = ({ look }: Plan): string => look.headings[0].fill ?? look.headings[0].color;
 
-/** 基調の色を変え、同じ系統の薄い色や差し色も、明るさを保ったまま合わせる */
+/** テーマカラーを変え、同じ系統の薄い色や差し色も、明るさを保ったまま合わせる */
 export function recolor(plan: Plan, to: string): void {
   const from = mainColor(plan), a = hsl(from), b = hsl(to), gray = a[1] < 0.08;
   if (from === to) return;
@@ -186,7 +186,7 @@ export function recolor(plan: Plan, to: string): void {
   if (plan.base) plan.base = walk(plan.base) as Json;
 }
 
-/** 縦に接している部品のまとまりを保ち、まとまりの間の空きだけを、新しい高さに合わせて伸び縮みさせる。置けないほど低ければ undefined */
+/** 縦に接しているパーツのまとまりを保ち、まとまりの間の空きだけを、新しい高さに合わせて伸び縮みさせる。置けないほど低ければ undefined */
 function squeeze(parts: Part[], from: number, to: number): Map<Part, number> | undefined {
   const groups: { top: number; bottom: number; list: Part[] }[] = [];
   for (const p of [...parts].sort((a, b) => a.y - b.y)) {
@@ -205,7 +205,7 @@ function squeeze(parts: Part[], from: number, to: number): Map<Part, number> | u
   return moved;
 }
 
-/** 用紙の向きを変え、部品をほぼ同じ割合の位置へ移す */
+/** 用紙の向きを変え、パーツをほぼ同じ割合の位置へ移す */
 export function turn(form: Form, plan: Plan, orientation: Orientation): Form {
   const next = blankForm(orientation, form.sheets[0]!.gridlines), snap = (v: number) => Math.round(v / CELL) * CELL;
   const [a, b] = [form.sheets[0]!, next.sheets[0]!], width = b.colPx.length * CELL, height = b.rowPx.length * CELL;

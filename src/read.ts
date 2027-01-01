@@ -41,7 +41,7 @@ export function common(px: number[]): number | undefined {
   for (const v of px) if (v > 0) n.set(v, (n.get(v) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
-/** 部品を動かすときの1目盛り。マスがそろっていれば1マス、そろっていなければ 10px */
+/** パーツを動かすときの1目盛り。セルがそろっていれば1セル、そろっていなければ 10px */
 export const gridStep = (s: Pick<FormSheet, "colPx" | "rowPx">) => {
   const step = (px: number[]) => (new Set(px).size === 1 && px[0]! >= 8 ? px[0]! : 10);
   return { x: step(s.colPx), y: step(s.rowPx) };
@@ -56,11 +56,11 @@ export function gridColumns(s: Pick<FormSheet, "colPx">): number {
 }
 export const isEven = ({ colPx }: Pick<FormSheet, "colPx">) => new Set(colPx).size === 1 && colPx[0]! >= 14 && colPx[0]! <= 48 && colPx.length <= 160;
 
-/** 「SAMPLE」や「社外秘」のように、紙面の上に大きく重ねた飾りの文字 */
+/** 「SAMPLE」や「社外秘」のように、キャンバスの上に大きく重ねた飾りの文字 */
 export const isWatermark = (x: Shape) => x.text !== "" && !x.line && !x.fill && (x.font.size ?? 0) >= 40;
 export const starts = (px: number[]) => px.reduce<number[]>((a, w) => (a.push(a.at(-1)! + w), a), [0]);
 
-/** マスの四辺の罫線。となりのマスの側に引かれているものも見る */
+/** セルの四辺の罫線。となりのセルの側に引かれているものも見る */
 export function edges(s: Pick<TemplateSheet, "cells">, r: Range): Border {
   const b = (row: number, col: number) => s.cells.get(`${row},${col}`)?.style.border;
   const [r2, c2] = [r.row + r.rows - 1, r.col + r.cols - 1];
@@ -73,7 +73,7 @@ export function edges(s: Pick<TemplateSheet, "cells">, r: Range): Border {
 export function readForm(data: Uint8Array): Form {
   const { sheets } = readTemplate(data, () => {});
   let zip: Record<string, Uint8Array>;
-  try { zip = unzipSync(data, { filter: (f) => /\.(xml|rels)$/.test(f.name) }); } catch { throw new SpecError("Excel を読めません"); }
+  try { zip = unzipSync(data, { filter: (f) => /\.(xml|rels)$/.test(f.name) }); } catch { throw new SpecError("Excel を読み込めません"); }
   const xml = (path: string | undefined): Node | undefined => (path && zip[path] ? parseXml(strFromU8(zip[path])).kids[0] : undefined);
   const rels = (part: string): Map<string, { type: string; path: string }> => {
     const dir = part.slice(0, part.lastIndexOf("/") + 1);
@@ -151,7 +151,7 @@ interface Box { x: number; y: number; width: number; height: number }
 
 function readShapes(root: Node, s: TemplateSheet, scheme: Node | undefined): Shape[] {
   const xs = starts(s.colPx), ys = starts(s.rowPx);
-  // 読み取った範囲より外にはみ出した分は、最後のマスと同じ大きさが続くとみなす
+  // 読み取った範囲より外にはみ出した分は、最後のセルと同じ大きさが続くとみなす
   const place = (pos: number[], px: number[], i: number) => pos[i] ?? pos.at(-1)! + (i - px.length) * (px.at(-1) ?? 20);
   const point = (n: Node | undefined) => {
     const v = (tag: string) => Number(kid(n, tag)?.text ?? 0);

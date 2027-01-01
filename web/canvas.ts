@@ -5,16 +5,16 @@ export interface Camera { x: number; y: number; k: number }
 interface On {
   /** 見ている場所か倍率が変わった */
   view(): void;
-  /** 部品を動かすときなど、台を動かさない押し方か */
+  /** パーツを動かすときなど、台を動かさない押し方か */
   blocked(e: PointerEvent): boolean;
 }
 export interface Board {
   cam: Camera;
   /** スペースキーを押している間は、どこを押しても台が動く */
   hand: boolean;
-  /** 目盛りと道具に隠れない範囲 */
+  /** 目盛りとツールに隠れない範囲 */
   room(): Box;
-  /** 紙面の範囲を、見える所に収める。see は、もう見えていれば動かさない */
+  /** キャンバスの範囲を、見える所に収める。see は、もう見えていれば動かさない */
   show(box: Box, how: "fit" | "see", smooth?: boolean): void;
   /** 見えている所の中央を中心に拡大する */
   zoom(k: number, smooth?: boolean): void;
@@ -92,7 +92,7 @@ export function board(root: HTMLElement, world: HTMLElement, on: On, inset: () =
   let pan: { id: number; x: number; y: number; from: Camera; on: boolean } | undefined, pinch: { far: number; mid: { x: number; y: number }; from: Camera } | undefined, quiet = false;
   const two = () => { const [a, b] = [...touches.values()] as [{ x: number; y: number }, { x: number; y: number }]; return { far: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
   root.addEventListener("pointerdown", (e) => {
-    if ((e.target as Element).closest(".over")) return; // 道具や知らせの上
+    if ((e.target as Element).closest(".over")) return; // ツールや知らせの上
     if (e.pointerType === "touch") touches.set(e.pointerId, local(e));
     if (touches.size === 2) { stop(); pan = undefined; pinch = { ...two(), from: { ...cam } }; quiet = true; e.stopPropagation(); return; }
     const hand = self.hand || e.button === 1;

@@ -1,15 +1,15 @@
-// 作りかけ。編集画面を閉じる前の様子を、そのまま1つの値にする。ファイル(zip)にも書き出せる。
+// ドラフト。編集画面を閉じる前の様子を、そのまま1つの値にする。ファイル(zip)にもエクスポートできる。
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { SpecError } from "../masugrid/src/index.ts";
 import type { Plan } from "./guess.ts";
 import type { Form } from "./read.ts";
 
-/** 保存する中身。form は取り込んだ様式か、はじめから作るときの白い方眼 */
+/** 保存する中身。form はインポートした様式か、はじめから作るときの白い方眼 */
 export interface Draft {
   form: Form; plan: Plan;
-  /** 画面で直した差し込み。null は元の文字のまま */
+  /** 画面で直した変数。null は元の文字のまま */
   manual: Record<string, string | null>;
-  /** 直した見本の原稿 */
+  /** 直したサンプル原稿 */
   own?: string;
   /** 何をもとにしたかの説明 */
   source: string;
@@ -44,15 +44,15 @@ export function toFile(draft: Draft): Uint8Array {
 
 export function fromFile(data: Uint8Array): Draft {
   let zip: Record<string, Uint8Array>, all: { app?: unknown; version?: unknown; draft?: unknown };
-  try { zip = unzipSync(data); } catch { throw new SpecError("zip を読めません"); }
+  try { zip = unzipSync(data); } catch { throw new SpecError("zip を読み込めません"); }
   if (!zip[MAIN]) { // Safari が勝手に展開したフォルダーを圧縮し直すと、中身が1つ下の階に入る
     const at = Object.keys(zip).find((n) => n.endsWith(`/${MAIN}`) && n.split("/").length === 2)?.slice(0, -MAIN.length);
     if (at) zip = Object.fromEntries(Object.entries(zip).filter(([n]) => n.startsWith(at)).map(([n, data]) => [n.slice(at.length), data]));
   }
-  if (!zip[MAIN]) throw new SpecError(Object.keys(zip).some((n) => n.endsWith("theme.yaml")) ? "書き出したテーマの zip です。「作りかけをファイルに保存」で保存した zip を選んでください" : "作りかけのファイルではありません");
+  if (!zip[MAIN]) throw new SpecError("Studio で保存したファイルではありません");
   try { all = JSON.parse(strFromU8(zip[MAIN])) as typeof all; } catch { throw new SpecError("ファイルが壊れています"); }
-  if (all?.app !== APP) throw new SpecError("作りかけのファイルではありません");
-  if (typeof all.version !== "number" || all.version > VERSION) throw new SpecError("新しい版の Studio で保存したファイルです。このページを読み込み直してください");
+  if (all?.app !== APP) throw new SpecError("Studio で保存したファイルではありません");
+  if (typeof all.version !== "number" || all.version > VERSION) throw new SpecError("新しい版の Studio で保存したファイルです。このページを再読み込みしてください");
   const unpack = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(unpack);
     if (typeof v !== "object" || v === null) return v;

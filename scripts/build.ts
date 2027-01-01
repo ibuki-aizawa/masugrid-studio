@@ -33,7 +33,7 @@ const licenses = await licenseText();
 if (single > 0) {
   const inline = (js: string) => js.replaceAll("</script", "<\\/script").replaceAll("\uFFFD", "\\uFFFD");
   let page = swap(html, /<!-- お客様の様式を[^]*?form-action 'none'">\n/, "");
-  page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="Masugrid のテーマ一式（theme.yaml と template.xlsx）を画面で作る道具の試作です。既存のテーマか白紙からはじめるか、Excel の様式を取り込み、表紙の部品、見出し、表の見た目を直して書き出します。">`);
+  page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="Masugrid のテーマ一式（theme.yaml と template.xlsx）を画面で作るツールの試作です。既存のテーマか白紙から新規作成するか、Excel の様式をインポートし、表紙のパーツ、見出し、表のスタイルを編集してエクスポートします。">`);
   page = swap(page, '<script src="mode.js"></script>', `<script>${inline(text(mode))}</script>`);
   page = swap(page, '<link rel="stylesheet" href="style.css">', `<style>${text(css)}</style>`);
   page = swap(page, '<script type="module" src="main.js"></script>', `<script type="module">${inline(text(main))}</script>`);

@@ -9,7 +9,7 @@ export async function save(filename: string, data: Uint8Array | string, type: st
   const blob = new Blob([data as BlobPart], { type });
   if (downloads) {
     const api = await downloads;
-    if (!api) throw new Error("この画面では保存できません。ブラウザーで開き直してください");
+    if (!api) throw new Error("この画面では保存できません。ブラウザーで開いてください");
     await api.save({ filename, data: blob });
     return;
   }

@@ -1,12 +1,12 @@
-// 直している途中の表紙とページ枠を描く。Excel を作り直すのを待たずに、今の部品をそのまま見せる。
+// 直している途中の表紙とページ枠を描く。Excel を作り直すのを待たずに、今のパーツをそのまま見せる。
 import { items, itemId, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
 import { current, expand, frameOf, type Box, type Part } from "../src/parts.ts";
-import { starts, sum, type Form, type FormSheet } from "../src/read.ts";
+import { cellText, starts, sum, type Form, type FormSheet } from "../src/read.ts";
 import { h } from "./dom.ts";
 import { paper, shape } from "./draw.ts";
 
-/** 紙面で選べるもの。part は画面で置いた部品、ほかは様式にもとからあるもの */
+/** キャンバスで選べるもの。part は画面で置いたパーツ、ほかは様式にもとからあるもの */
 export interface Spot { id: string; box: Box; name: string; keys: string[]; part: boolean; set: boolean; hollow: boolean; ratio?: number }
 export interface Composed { el: HTMLElement; sheet: FormSheet; width: number; height: number; spots: Spot[]; redraw(p: Part): void }
 
@@ -25,6 +25,7 @@ export const partName = (p: Part): string => (p.kind === "image" ? p.alt || "画
 export function compose(form: Form, plan: Plan, index: number): Composed {
   const s = current(form, plan, index)!, ready = fill(plan, s.name);
   const cells = new Map(s.cells);
+  for (const [k, c] of cells) if (used(cellText(c.value)).length) cells.set(k, { ...c, value: ready(cellText(c.value)) }); // 様式にもとから書いてある変数
   for (const [id, text] of Object.entries(plan.texts)) {
     const [n, k] = id.split("/") as [string, string];
     if (Number(n) === index && k.includes(",") && !plan.gone.includes(id)) cells.set(k, { value: ready(text), style: s.cells.get(k)?.style ?? {} });
@@ -37,7 +38,7 @@ export function compose(form: Form, plan: Plan, index: number): Composed {
     ? [Object.assign(h("img", { src: url(p.data, p.ext), alt: p.alt, className: "cell", draggable: false }), { style: `left:${p.x}px;top:${p.y}px;width:${p.width}px;height:${p.height}px` })]
     : expand(p, s).map((x) => shape({ ...x, text: ready(x.text) }, plan.look.font)));
   const empty = (p: Part) => p.kind === "text" && !p.text.trim() && !p.label;
-  // 文字のない四角、文字、画像の順に重なる。書き出したときと同じ
+  // 文字のない四角、文字、画像の順に重なる。エクスポートしたときと同じ
   const own = plan.parts.filter((p) => p.sheet === index);
   const order = [...own.filter(empty), ...own.filter((p) => !empty(p) && p.kind !== "image"), ...own.filter((p) => p.kind === "image")];
   for (const p of order) { const list = make(p); nodes.set(p.id, list); el.append(...list); }
@@ -50,7 +51,7 @@ export function compose(form: Form, plan: Plan, index: number): Composed {
     if (r && (r.row + r.rows >= ys.length || r.col + r.cols >= xs.length)) return [];
     const box = pic ? { x: xs[pic.col]! + pic.offsetX, y: ys[pic.row]! + (pic.offsetY ?? 0), width: pic.width, height: pic.height }
       : x ? { x: x.x, y: x.y, width: x.width, height: x.height } : { x: xs[r!.col]!, y: ys[r!.row]!, width: xs[r!.col + r!.cols]! - xs[r!.col]!, height: ys[r!.row + r!.rows]! - ys[r!.row]! };
-    return [{ id: i.id, box, name: pic ? pic.alt || "画像" : i.text || "空のマス", keys, part: false, set: keys.length > 0 || text !== undefined, hollow: false, ...(pic && { ratio: pic.width / pic.height }) }];
+    return [{ id: i.id, box, name: pic ? pic.alt || "画像" : i.text || "空のセル", keys, part: false, set: keys.length > 0 || text !== undefined, hollow: false, ...(pic && { ratio: pic.width / pic.height }) }];
   });
   for (const p of order) {
     const keys = p.kind === "text" ? used(p.text) : [];

@@ -36,7 +36,7 @@ test("どの出発点からも、YAML だけで使えるテーマになる", asy
   }
 });
 
-test("載らない表紙の部品を、1つずつ挙げる", async () => {
+test("含まれない表紙のパーツを、1つずつ挙げる", async () => {
   const { form, plan } = await from("formal"), at = { sheet: 0, x: 60, y: 420, width: 200, height: 40 };
   plan.parts = plan.parts.filter((p) => p.kind !== "stamps");
   plan.parts.push(
@@ -45,7 +45,7 @@ test("載らない表紙の部品を、1つずつ挙げる", async () => {
     { ...at, id: "c", y: 540, kind: "stamps", names: ["部長", "課長"], dated: false, font: {}, fill: null, edge: { line: "thin", color: "000000" } },
   );
   const { left, words, own, yaml } = await entry(form, plan);
-  assert.ok(left.includes("表紙の文字「社外秘の写し」") && left.some((x) => x.startsWith("表紙の項目「")) && left.at(-1)!.startsWith("表紙の置き方"), left.join("\n"));
+  assert.ok(left.includes("表紙のテキスト「社外秘の写し」") && left.some((x) => x.startsWith("表紙の変数「")) && left.at(-1)!.startsWith("表紙のレイアウト"), left.join("\n"));
   assert.ok(!yaml.includes("社外秘"));
   assert.deepEqual(own.cover.approval, ["部長", "課長"]);
   assert.deepEqual(words, [["押印欄", "部長、課長"]]);
@@ -57,7 +57,7 @@ test("ヘッダーに書いた文字は、公開されるものに挙げる", as
   assert.deepEqual((await entry(form, plan)).words, [["フッター", "架空商事株式会社"]]);
 });
 
-test("取り込んだ様式は、表紙とページ枠が載らないことを示し、様式の文字を残さない", async () => {
+test("取り込んだ様式は、表紙とページ枠が含まれないことを示し、様式の文字を残さない", async () => {
   const form = readForm(new Uint8Array(await readFile(join(root, "examples/form.xlsx")))), plan = guess(form, "画面設計書");
   const { left, needs, words, yaml } = await entry(form, plan);
   for (const sheet of [form.sheets[plan.cover]!, form.sheets[plan.body]!]) assert.ok(left.some((x) => x.includes(`「${sheet.name}」`)));

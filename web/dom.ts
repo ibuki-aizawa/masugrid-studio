@@ -1,4 +1,4 @@
-// 画面の部品を作る小さな関数。
+// 画面のパーツを作る小さな関数。
 type Props = Record<string, unknown>;
 type Child = Node | string | false | undefined | null | Child[];
 
@@ -55,7 +55,7 @@ export function maybeColor(label: string, value: string | null, change: (v: stri
   const input = row.querySelector("input")!;
   input.disabled = !value;
   const id = `f${++serial}`;
-  row.insertBefore(h("input", { type: "checkbox", id, checked: Boolean(value), "aria-label": `${label}を付ける`, onchange: (e: Event) => { const on = (e.target as HTMLInputElement).checked; input.disabled = !on; change(on ? input.value.slice(1).toUpperCase() : null); } }), input);
+  row.insertBefore(h("input", { type: "checkbox", id, checked: Boolean(value), "aria-label": `${label}を有効にする`, onchange: (e: Event) => { const on = (e.target as HTMLInputElement).checked; input.disabled = !on; change(on ? input.value.slice(1).toUpperCase() : null); } }), input);
   return row;
 }
 
@@ -71,7 +71,7 @@ export function num(label: string, name: string, value: number, range: () => [nu
 }
 /** 付けるか付けないかの切り替え */
 export const toggle = (name: string, on: boolean, change: (on: boolean) => void): HTMLElement =>
-  h("button", { type: "button", role: "switch", className: "switch", "aria-checked": String(on), "aria-label": name, title: on ? `${name}（いまは付けています）` : `${name}（いまは付けていません）`, onclick: () => change(!on) }, h("i", {}));
+  h("button", { type: "button", role: "switch", className: "switch", "aria-checked": String(on), "aria-label": name, title: on ? `${name}（オン）` : `${name}（オフ）`, onclick: () => change(!on) }, h("i", {}));
 
 const ICONS = {
   select: "M4 2.5l8.5 7-4 .6-2 3.9z", text: "M3 4V3h10v1M8 3v10M6 13h4", key: "M5.5 3C4 3 4.500 5 4 6.500 3.700 7.500 2.500 8 2.500 8s1.200.5 1.500 1.500C4.500 11 4 13 5.500 13M10.500 3c1.500 0 1 2 1.500 3.500.3 1 1.500 1.500 1.500 1.500s-1.200.5-1.500 1.500C11.500 11 12 13 10.500 13",

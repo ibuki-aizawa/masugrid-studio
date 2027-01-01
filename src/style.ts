@@ -55,7 +55,7 @@ export function guessLook(form: Form, cover: number, body: number, frame: number
 
   const history = pages.find(isHistory);
   const toc = pages.find(isToc);
-  // 列の幅は、できあがりの方眼のマス数で持つ。履歴のシートと本文のシートで幅が違えば、割合を合わせる
+  // 列の幅は、できあがりの方眼のセル数で持つ。履歴のシートと本文のシートで幅が違えば、割合を合わせる
   const wide = (s: FormSheet) => s.colPx.reduce((a, b) => a + b, 0);
   const cellPx = history && body >= 0 ? wide(history) / gridColumns(form.sheets[body]!) : 20;
   const columns = history && historyColumns(history, frame, cellPx);
@@ -81,7 +81,7 @@ function depthOf(text: string): 1 | 2 | 3 | undefined {
 
 const cell = (s: FormSheet, row: number, col: number): Cell | undefined => s.cells.get(`${row},${col}`);
 
-/** その場所のマスを、見出しの見本として読む */
+/** その場所のセルを、見出しのサンプルとして読む */
 export function headingLook(s: FormSheet, r: Range): HeadingLook {
   const a = cell(s, r.row, r.col)?.style;
   const last = cell(s, r.row + r.rows - 1, r.col)?.style.border?.bottom;
@@ -99,7 +99,7 @@ function titleLook(s: FormSheet, r: Range): Look["titles"] {
   return { size: a?.font?.size ?? 14, color: a?.font?.color ?? "000000", align: a?.h === "center" || (middle > 0.35 && middle < 0.65) ? "center" : "left" };
 }
 
-/** 罫線で囲まれた文字のマスが3つ以上並ぶ、いちばん上の行。塗りのあるものを先に選ぶ */
+/** 罫線で囲まれた文字のセルが3つ以上並ぶ、いちばん上の行。塗りのあるものを先に選ぶ */
 function tableHead(s: FormSheet, frame: number): Range[] | undefined {
   const heads = tableRows(s, frame);
   return heads.find((r) => cell(s, r[0]!.row, r[0]!.col)?.style.fill) ?? heads[0];
@@ -113,11 +113,11 @@ function tableRows(s: FormSheet, frame: number): Range[][] {
   }
   return [...rows.values()].filter((r) => r.length >= 3);
 }
-/** 選んだマスを含む、罫線のある行。見つからなければ、そのマスだけ */
+/** 選んだセルを含む、罫線のある行。見つからなければ、そのセルだけ */
 export function rowAt(s: FormSheet, r: Range): Range[] {
   return tableRows(s, 0).find((row) => row.some((x) => x.row === r.row && x.col === r.col)) ?? [r];
 }
-/** その場所のマスの並びを、表の見出しの見本として読む */
+/** その場所のセルの並びを、表の見出しのサンプルとして読む */
 export function tableLook(s: FormSheet, head: Range[]): TableLook {
   const a = cell(s, head[0]!.row, head[0]!.col)?.style;
   const all = head.map((r) => edges(s, r));

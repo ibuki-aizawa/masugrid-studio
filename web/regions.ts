@@ -1,4 +1,4 @@
-// できた Excel の中から、見出し、表、本文の文字の場所を見つける。紙面で押して、見た目を直せるようにする。
+// できた Excel の中から、見出し、表、本文の文字の場所を見つける。キャンバスで押して、見た目を直せるようにする。
 import type { TemplateSheet } from "../masugrid/src/index.ts";
 import type { Box } from "../src/parts.ts";
 import { at, cellText, starts } from "../src/read.ts";

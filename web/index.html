@@ -7,7 +7,7 @@
 <!-- お客様の様式をよそへ送れないように、通信先をこのサイトだけに限る -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Masugrid Studio</title>
-<meta name="description" content="Masugrid のテーマを画面で作る OSS です。はじめから作ることも、Excel の様式を取り込むこともできます。ファイルはブラウザーの中だけで扱い、送信しません。">
+<meta name="description" content="Masugrid のテーマを画面で作る OSS です。新規作成も、Excel の様式のインポートもできます。ファイルはブラウザーの中だけで処理し、送信しません。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23fff' stroke='%2316324a' stroke-width='2'/%3E%3Cpath d='M16 1v30M1 16h30' stroke='%2316324a' stroke-width='2'/%3E%3Crect x='17' y='17' width='13' height='13' fill='%23d03a2b'/%3E%3C/svg%3E">
 <script src="mode.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -28,62 +28,66 @@
 
 <main class="wrap">
   <section class="home" id="home">
-    <p class="lead">Markdown から作る Excel 方眼紙の、見た目を決めるテーマを作ります。表紙、見出し、表を画面で直し、ファイルにして保存します。</p>
-    <section class="again" id="again" aria-label="作りかけ" hidden></section>
+    <p class="lead">Markdown から作る Excel 方眼紙の、見た目を決めるテーマを作ります。表紙、見出し、表を画面で編集し、ファイルにエクスポートします。</p>
+    <section class="again" id="again" aria-label="ドラフト" hidden></section>
     <p class="gone" id="gone" role="status" tabindex="-1"></p>
     <section class="panel entry">
       <div class="entry-head">
-        <h2>はじめから作る</h2>
-        <p>近い形を1つ選びます。文字、色、置き場所は、選んだあとにすべて変えられます。</p>
+        <h2>新規作成</h2>
+        <p>近いデザインを1つ選びます。テキスト、色、レイアウトは、選んだあとにすべて編集できます。</p>
         <div id="side-of"></div>
       </div>
       <ul class="starts" id="starts"></ul>
     </section>
     <section class="panel entry">
       <div class="entry-head">
-        <h2>様式を取り込む</h2>
-        <p>お客様や会社の Excel の様式（.xlsx）を開くと、表紙、ページ枠、見出しと表の見た目を読み取ります。取り込んだあとも、同じ画面で直せます。</p>
-        <p class="hint">様式はこのブラウザーの中だけで扱い、どこにも送りません。直し始めると、続きから直せるように、様式もブラウザーの中に残します。</p>
+        <h2>様式をインポート</h2>
+        <p>お客様や会社の Excel の様式（.xlsx）から、表紙、ページ枠、見出しと表のスタイルを検出します。インポートしたあとも、同じ画面で編集できます。</p>
+        <p class="hint">様式はこのブラウザーの中だけで処理し、サーバーには送信しません。編集を始めると、続きから編集できるように、様式もブラウザーに保存します。</p>
       </div>
       <div class="open">
-        <button type="button" class="button primary" id="open">様式を開く</button>
-        <button type="button" class="button" id="example">見本の様式で試す</button>
+        <button type="button" class="button primary" id="open">様式をインポート</button>
+        <button type="button" class="button" id="example">サンプル様式で試す</button>
         <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         <p class="refused" id="refused" role="status"></p>
       </div>
     </section>
-    <section class="after" aria-label="作りかけの保存">
-      <h2>作りかけの保存</h2>
-      <p>直すたびに、作りかけをこのブラウザーの中に自動で保存します。ページを閉じても、ここから続けられます。取り込んだ様式と画像も一緒に残るので、共用のパソコンでは、使い終わったら消してください。</p>
-      <p>ブラウザーのデータを消すと、作りかけもなくなります。Safari では、7日ほど使わないと消えることがあります。長く残すときや、別の端末で続けるときは、編集画面の左上のメニューにある「作りかけをファイルに保存」を使ってください。Mac の Safari で zip がフォルダーに変わったときは、そのフォルダーを Finder で圧縮すると開けます。</p>
-      <p class="error" id="keep-off" hidden>このブラウザーでは、自動で保存できません。閉じる前に、ファイルに保存してください。</p>
+    <section class="after" aria-label="ファイルを開く">
+      <h2>ファイルを開く</h2>
+      <p>Studio で保存した zip を開いて、続きを編集します。ドラフトも、エクスポートしたテーマも、ここから開けます。</p>
       <div class="row">
-        <button type="button" class="button" id="draft-open">作りかけのファイルを開く</button>
-        <input type="file" id="draft-picker" accept=".zip,application/zip" hidden>
+        <button type="button" class="button" id="file-open">ファイルを開く</button>
         <input type="file" id="any-picker" accept=".zip,application/zip,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
       </div>
-      <p class="refused" id="draft-refused" role="status"></p>
+      <p class="refused" id="file-refused" role="status"></p>
+      <p class="hint">Mac の Safari で zip がフォルダーに展開されたときは、そのフォルダーを Finder で圧縮すると開けます。</p>
     </section>
-    <section class="after" aria-label="できあがるもの">
-      <h2>できあがるもの</h2>
-      <p>theme.yaml と template.xlsx の2つです。<a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>やコマンドの Masugrid で原稿と一緒に選ぶと、その見た目の Excel になります。</p>
-      <p>みんなに使ってもらいたいテーマは、<a href="https://ibuki-aizawa.github.io/masugrid-themes/">テーマギャラリー</a>に投稿できます。</p>
+    <section class="after" aria-label="ドラフトの自動保存">
+      <h2>ドラフトの自動保存</h2>
+      <p>編集するたびに、ドラフトをこのブラウザーに自動保存します。ページを閉じても、ここから続けられます。インポートした様式と画像も一緒に保存するので、共用の PC では、使い終わったら削除してください。</p>
+      <p>ブラウザーのデータを消去すると、ドラフトもなくなります。Safari では、7日ほど使わないと消えることがあります。長く保管するときや、別のデバイスで続けるときは、編集画面の左上のメニューにある「ドラフトをファイルに保存」を使ってください。</p>
+      <p class="error" id="keep-off" hidden>このブラウザーでは、自動保存できません。閉じる前に、ファイルに保存してください。</p>
+    </section>
+    <section class="after" aria-label="エクスポートされるファイル">
+      <h2>エクスポートされるファイル</h2>
+      <p>theme.yaml と template.xlsx の2つです。<a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>や CLI の Masugrid で原稿と一緒に指定すると、そのスタイルの Excel になります。</p>
+      <p>公開したいテーマは、<a href="https://ibuki-aizawa.github.io/masugrid-themes/">テーマギャラリー</a>に投稿できます。</p>
     </section>
   </section>
 
   <div id="work" hidden>
-    <aside class="left" aria-label="ページと部品">
+    <aside class="left" aria-label="ページとパーツ">
       <div class="brand">
         <button type="button" id="menu-open" aria-label="メニュー" aria-haspopup="true" aria-expanded="false" aria-controls="menu"></button>
         <div class="named">
-          <input id="name" aria-label="テーマの名前" title="テーマの名前" autocomplete="off" spellcheck="false">
+          <input id="name" aria-label="テーマ名" title="テーマ名" autocomplete="off" spellcheck="false">
           <p id="state"></p>
         </div>
         <div id="menu" hidden></div>
       </div>
-      <nav id="tree" aria-label="ページと部品の一覧"></nav>
+      <nav id="tree" aria-label="レイヤー"></nav>
     </aside>
-    <section id="canvas" tabindex="0" aria-label="紙面">
+    <section id="canvas" tabindex="0" aria-label="キャンバス">
       <div id="world"></div>
       <canvas id="ruler-x" class="over" aria-hidden="true"></canvas>
       <canvas id="ruler-y" class="over" aria-hidden="true"></canvas>
@@ -91,19 +95,20 @@
       <div id="banner" class="over" role="status" hidden></div>
       <p id="file" class="over" role="status"></p>
     </section>
-    <div id="tools" role="toolbar" aria-label="道具"></div>
-    <aside class="right" aria-label="設定">
+    <div id="tools" role="toolbar" aria-label="ツール"></div>
+    <aside class="right" aria-label="プロパティ">
       <div id="actions"></div>
       <div id="side"></div>
     </aside>
     <input type="file" id="image" accept="image/*" hidden>
+    <dialog class="modal" id="post" aria-labelledby="post-title"></dialog>
   </div>
   <noscript><p class="error">JavaScript が必要です。</p></noscript>
 </main>
 
 <footer class="foot">
   <div class="wrap">
-    <p>Masugrid Studio は Apache License 2.0 のオープンソースです。使っているライブラリの著作権表示は<a href="licenses.txt">ライセンス一覧</a>にあります。見本の様式の会社と人は架空です。</p>
+    <p>Masugrid Studio は Apache License 2.0 のオープンソースです。使っているライブラリの著作権表示は<a href="licenses.txt">ライセンス一覧</a>にあります。サンプル様式の会社と人は架空です。</p>
   </div>
 </footer>
 </body>

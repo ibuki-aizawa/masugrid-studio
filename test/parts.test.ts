@@ -64,7 +64,7 @@ test("表紙は紙1ページ分の高さから始まり、印刷範囲を変え�
   assert.deepEqual([s.rowPx.length, s.colPx.length], [30, 25]);
 });
 
-test("新しい部品は、置いてあるものを避けて置く", async () => {
+test("新しいパーツは、置いてあるものを避けて置く", async () => {
   const { form, plan } = await from("formal"), s = current(form, plan, 0)!;
   const taken = plan.parts.filter((p) => p.kind !== "text" || p.text).flatMap((p) => expand(p, s));
   const box = freeSpot({ width: 240, height: 100 }, taken, s);
@@ -78,7 +78,7 @@ test("基調の色を変えると、見出しと表紙の色がそろう", async
   assert.ok(!JSON.stringify([plan.look, plan.parts, plan.base]).toUpperCase().includes(before));
 });
 
-for (const [name, a, b] of [["横", "portrait", "landscape"], ["縦", "landscape", "portrait"]] as const) test(`用紙の向きを${name}に変えても、部品がはみ出したり消えたりしない`, async () => {
+for (const [name, a, b] of [["横", "portrait", "landscape"], ["縦", "landscape", "portrait"]] as const) test(`用紙の向きを${name}に変えても、パーツがはみ出したり消えたりしない`, async () => {
   for (const { id } of STARTS) {
     const { form, plan } = await from(id, a), next = turn(form, plan, b), s = current(next, plan, 0)!;
     for (const p of plan.parts.filter((x) => x.sheet === 0)) assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= sum(s.colPx) && p.y + p.height <= sum(s.rowPx), `${id} ${p.id}`);

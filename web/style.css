@@ -1,4 +1,4 @@
-/* 色と文字は Masugrid のページにそろえる。方眼紙の1マスを余白の単位にする */
+/* 色と文字は Masugrid のページにそろえる。方眼紙の1セルを余白の単位にする */
 :root {
   color-scheme: light only;
   --m: 20px;
@@ -95,7 +95,7 @@ body.is-over :is(.home, #canvas) { outline: 3px dashed var(--seal); outline-offs
 .shape { position: absolute; display: flex; padding: 2px 6px; line-height: 1.3; white-space: pre-wrap; }
 .shape span { flex: 1; }
 
-/* ---- 編集画面。左に一覧、中央に紙面、右に設定 */
+/* ---- 編集画面。左に一覧、中央にキャンバス、右に設定 */
 body.is-work { overflow: hidden; }
 body.is-work :is(.top, .foot) { display: none; }
 body.is-work > main { width: auto; }
@@ -171,7 +171,7 @@ body.is-work > main { width: auto; }
 .sheet-box .lid::after { content: none; }
 .layer { position: absolute; left: 0; top: 0; pointer-events: none; }
 
-/* 紙面で選べるところ。線の太さは、縮めても同じに見せる */
+/* キャンバスで選べるところ。線の太さは、縮めても同じに見せる */
 .zone, .spot { position: absolute; padding: 0; background: none; border: 0; color: #1f6fb2; outline: calc(1px / var(--k, 1)) solid transparent; cursor: default; pointer-events: auto; touch-action: none; -webkit-touch-callout: none; }
 .zone:hover, .spot:hover { outline-color: #1f6fb2; }
 .zone.is-now { outline-color: rgb(31 111 178 / .6); background: rgb(31 111 178 / .06); }
@@ -199,14 +199,14 @@ body.is-work > main { width: auto; }
 .grip:is(.grip-w, .grip-e) { top: 0; bottom: 0; width: var(--s); cursor: ew-resize; }
 .grip:is(.grip-n, .grip-nw, .grip-ne) { top: var(--o); } .grip:is(.grip-s, .grip-sw, .grip-se) { bottom: var(--o); }
 .grip:is(.grip-w, .grip-nw, .grip-sw) { left: var(--o); } .grip:is(.grip-e, .grip-ne, .grip-se) { right: var(--o); }
-/* 辺の取っ手は外側に置く。1行だけの部品でも、中を持てば動かせる */
+/* 辺の取っ手は外側に置く。1行だけのパーツでも、中を持てば動かせる */
 .grip:is(.grip-n, .grip-s, .grip-w, .grip-e) { --o: calc(var(--s) * -1); }
 .grip:is(.grip-nw, .grip-se) { cursor: nwse-resize; } .grip:is(.grip-ne, .grip-sw) { cursor: nesw-resize; }
 .band { position: absolute; outline: calc(2px / var(--k, 1)) solid #1f6fb2; background: rgb(31 111 178 / .1); pointer-events: none; }
 #work .inline { position: absolute; z-index: 5; min-height: 0; padding: 0 2px; line-height: 1.25; color: #000; background: #fff; color-scheme: light only; border: 0; border-radius: 0; outline: calc(2px / var(--k, 1)) solid #1f6fb2; pointer-events: auto; resize: none; user-select: text; -webkit-user-select: text; }
 .inline-note { position: absolute; z-index: 5; transform-origin: 0 0; transform: scale(calc(1 / var(--k, 1))) translateY(calc(-100% - 5px)); padding: 2px 8px; font-size: 12px; white-space: nowrap; color: #fff; background: #1f6fb2; border-radius: 2px; }
 
-/* 紙面の上に出る知らせ */
+/* キャンバスの上に出る知らせ */
 #trouble, #banner, #file { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 64px); padding: 8px 14px; font-size: 13px; border-radius: 4px; box-shadow: 0 4px 16px rgb(12 34 54 / .2); }
 #trouble { bottom: 84px; color: var(--seal-text); font-weight: 700; background: var(--paper); border: 1px solid var(--seal); }
 #banner { top: 32px; color: #fff; background: #1f6fb2; }
@@ -290,9 +290,25 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 .notes li + li { margin-top: 6px; }
 .files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
 #side .files .button { font-size: 12px; padding: 7px 4px; }
-.post .need { margin-top: 8px; }
-.post .refused { margin-top: 4px; font-size: 13px; }
-.post .caution { margin-top: 12px; padding: 8px 10px; line-height: 1.6; border-left: 3px solid var(--seal-text); background: var(--head); }
+/* モーダル */
+.modal { width: min(560px, calc(100vw - 32px)); max-width: none; max-height: min(760px, calc(100dvh - 48px)); margin: auto; padding: 0; overflow: hidden; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 16px 48px rgb(12 34 54 / .35); }
+.modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.modal::backdrop { background: rgb(12 34 54 / .5); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 20px; border-bottom: 1px solid var(--rule); }
+.modal-head h2 { font-size: 16px; line-height: 1.5; }
+.modal-head .icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; background: none; border: 0; border-radius: 3px; cursor: pointer; }
+.modal-head .icon:hover { background: var(--head); }
+.modal-body { padding: 14px 20px 20px; overflow: auto; overscroll-behavior: contain; }
+.modal-body h3 { margin: 18px 0 2px; font-size: 14px; }
+.modal-body .field { margin-top: 14px; row-gap: 6px; }
+.modal-body .field label { font-size: 13px; font-weight: 700; }
+.modal-body details { margin-top: 12px; }
+.modal-body .need { margin-top: 8px; }
+.modal-body .refused { margin-top: 4px; font-size: 13px; }
+.modal-body .caution { margin-top: 12px; padding: 8px 10px; line-height: 1.6; border-left: 3px solid var(--seal-text); background: var(--head); }
+.modal-foot { padding: 12px 20px 14px; border-top: 1px solid var(--rule); }
+.modal-foot .row { justify-content: end; }
+.modal-foot a { text-decoration: none; }
 .code { margin: 8px 0 0; padding: 10px 12px; max-height: 300px; overflow: auto; background: var(--desk); border: 1px solid var(--rule); font: 12px/1.65 var(--mono); white-space: pre; }
 #work #sample { min-height: 240px; font: 12px/1.6 var(--mono); }
 .foot { margin-top: calc(var(--m) * 2); padding-block: var(--m); background: var(--paper); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
@@ -314,7 +330,7 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
   #tools span { display: none; }
   #tools button { min-width: 36px; height: 36px; }
 }
-/* スマホ。上に名前と書き出し、中央に紙面、下に道具。一覧と設定は、下から出す */
+/* スマホ。上に名前とエクスポート、中央にキャンバス、下にツール。一覧と設定は、下から出す */
 @media (max-width: 860px), (max-height: 480px) {
   #work { grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; font-size: 14px; }
   #work[data-sheet=list], #work[data-sheet=side] { grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%) auto; }
@@ -352,6 +368,10 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
   .switch i { left: 9px; top: 16px; width: 12px; height: 12px; }
   .switch[aria-checked=true] i { transform: translateX(14px); }
   .hint, .keys { font-size: 13px; }
+  .modal { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .modal-head .icon { width: 44px; height: 44px; }
+  .modal-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .modal-foot .button { flex: 1; min-height: 44px; text-align: center; }
   #side .button, #side .link, #side .seg button { min-height: 44px; }
   #side .title .icon { width: 44px; height: 44px; margin: -10px -10px -6px 0; }
   details summary { min-height: 44px; }

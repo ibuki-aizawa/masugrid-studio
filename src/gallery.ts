@@ -25,7 +25,7 @@ export interface Entry {
 /** ギャラリーの一覧に出せない名前なら、その理由 */
 export function nameProblem(name: string): string | undefined {
   const v = name.trim();
-  if (!v) return "一覧に出す名前を書いてください";
+  if (!v) return "ギャラリーでの表示名を入力してください";
   if (v.length > MAX_NAME) return `名前は ${MAX_NAME} 文字までです（いま ${v.length} 文字）`;
   if (STARTS.some((s) => s.name.toLowerCase() === v.toLowerCase())) return `「${v}」は、もうあるテーマの名前です。別の名前にしてください`;
   return undefined;
@@ -53,15 +53,15 @@ export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): 
   }
 
   if (!plan.base) {
-    left.push(...[[plan.cover, "表紙"], [plan.body, "ページ枠"]].flatMap(([i, what]) => (form.sheets[i as number] ? [`取り込んだ様式の${what}（「${form.sheets[i as number]!.name}」のシート）`] : [])));
-    left.push("様式の余白と、マスの大きさ");
+    left.push(...[[plan.cover, "表紙"], [plan.body, "ページ枠"]].flatMap(([i, what]) => (form.sheets[i as number] ? [`インポートした様式の${what}（「${form.sheets[i as number]!.name}」のシート）`] : [])));
+    left.push("様式の余白と、セルのサイズ");
   } else {
     if (plan.cover >= 0) left.push(...lostCover(form, plan, merge(base, theme) as Theme));
     if (plan.body >= 0) left.push("ページ枠。代わりに、ヘッダーに印刷します");
   }
 
   const diff = differ(theme, base);
-  if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、コマンドで使う人には、npm の 0.2.0 の次の版が要ります。");
+  if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、CLI で使う人には、npm の 0.2.0 の次の版が要ります。");
   return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff) };
 }
 
@@ -78,7 +78,7 @@ function coverOf(plan: Plan, base: Json): Json {
   return cover;
 }
 
-const LAYOUTS: Record<Theme["cover"]["layout"], string> = { center: "題を中央に置いた形", band: "色の帯の形", side: "左の柱の形", plain: "余白の形", formal: "二重線の枠の形" };
+const LAYOUTS: Record<Theme["cover"]["layout"], string> = { center: "題名を中央に置いた形", band: "色の帯の形", side: "左の柱の形", plain: "余白の形", formal: "二重線の枠の形" };
 const short = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 20 ? `${t.slice(0, 20)}…` : t; };
 const words = (text: string) => short(text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k: string) => labelOf(k)));
 
@@ -95,12 +95,12 @@ function lostCover(form: Form, plan: Plan, theme: Theme): string[] {
     if (i >= 0) { if (exact < 0) moved = true; else if (look(p, true) !== look(rest[i]!, true)) tinted = true; rest.splice(i, 1); continue; }
     if (p.kind === "image") out.push(`表紙の画像${p.alt ? `「${short(p.alt)}」` : ""}`);
     else if (p.kind === "stamps") out.push(`表紙の押印欄（${short(p.names.join("、"))}）`);
-    else if (p.text.trim()) out.push(`表紙の${used(p.text).length ? "項目" : "文字"}「${words(p.text)}」`);
+    else if (p.text.trim()) out.push(`表紙の${used(p.text).length ? "変数" : "テキスト"}「${words(p.text)}」`);
     else shapes++;
   }
   if (shapes) out.push(`表紙の四角と線 ${shapes} 個`);
-  if (moved || rest.length || out.length) out.push(`表紙の置き方。ギャラリーでは、${LAYOUTS[theme.cover.layout]}に決まります`);
-  else if (tinted) out.push("表紙の一部の文字と線の色");
+  if (moved || rest.length || out.length) out.push(`表紙のレイアウト。ギャラリーでは、${LAYOUTS[theme.cover.layout]}に決まります`);
+  else if (tinted) out.push("表紙の一部のテキストと線の色");
   return out;
 }
 
@@ -126,7 +126,7 @@ function differ(theme: Json, base: Json): Json {
 function wordsOf(diff: Json): [string, string][] {
   const out: [string, string][] = [], add = (label: string, v: unknown) => { if (typeof v === "string" && v.trim()) out.push([label, v.trim()]); };
   const { labels, header, footer, revisions, cover } = diff as { labels?: Json; header?: Json; footer?: Json; revisions?: { columns?: Columns | null }; cover?: { approval?: string[] } };
-  add("変更履歴のシートの名前", labels?.revisions); add("目次のシートの名前", labels?.toc);
+  add("変更履歴のシート名", labels?.revisions); add("目次のシート名", labels?.toc);
   for (const [bar, name] of [[header, "ヘッダー"], [footer, "フッター"]] as const) for (const v of Object.values(bar ?? {})) add(name, v);
   add("変更履歴の列", revisions?.columns?.map((c) => c.label).join("、"));
   add("押印欄", cover?.approval?.join("、"));

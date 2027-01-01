@@ -1,4 +1,4 @@
-// 紙面を描く。セルは Masugrid のページと同じ描き方にし、テキストボックスを重ねる。
+// キャンバスを描く。セルは Masugrid のページと同じ描き方にし、テキストボックスを重ねる。
 import type { TemplateSheet } from "../masugrid/src/index.ts";
 import { drawSheet } from "../masugrid/web/preview.ts";
 import { pagePx } from "../src/parts.ts";
@@ -27,7 +27,7 @@ export function shape(x: Shape, font = ""): HTMLElement {
     fontFamily: `"${x.font.name ?? font}", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`, fontSize: `${(x.font.size ?? 11) * 4 / 3}px`, fontWeight: x.font.bold ? "700" : "", color: `#${x.font.color ?? "000000"}`,
     borderRadius: x.plain ? "" : "8px",
   });
-  if (x.border) { // 部品はマスになるので、マスと同じように、隣と罫線を重ねる
+  if (x.border) { // パーツはセルになるので、セルと同じように、隣と罫線を重ねる
     Object.assign(el.style, { width: `${x.width + 1}px`, height: `${x.height + 1}px`, padding: x.text ? "0 2px" : "0", lineHeight: "1.25" });
     for (const side of ["left", "top", "right", "bottom"] as const) { const e = x.border[side]; if (e) el.style.setProperty(`border-${side}`, `${LINE[e.line as keyof typeof LINE] ?? "1px solid"} #${e.color}`); }
   }

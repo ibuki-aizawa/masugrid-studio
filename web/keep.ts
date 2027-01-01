@@ -1,4 +1,4 @@
-// 作りかけを、このブラウザーの中(IndexedDB)に置く。どこにも送らない。
+// ドラフトを、このブラウザーの中(IndexedDB)に置く。どこにも送らない。
 // 同じ github.io のほかのページと置き場所を分け合うので、名前は masugrid-studio にする。
 import type { Draft } from "../src/draft.ts";
 import type { Form } from "../src/read.ts";
@@ -44,7 +44,7 @@ export async function load(id: string): Promise<{ entry: Entry; draft: Draft } |
 
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-/** 書く。前に書いた印(mark)と違っていれば、別のタブが書いた分を残して、新しい作りかけにする */
+/** 書く。前に書いた印(mark)と違っていれば、別のタブが書いた分を残して、新しいドラフトにする */
 export async function put(id: string, { form, ...work }: Draft, mark: string | undefined, sameForm: boolean): Promise<{ entry: Entry; apart: boolean }> {
   const tx = (await open()).transaction(STORES, "readwrite"), end = done(tx);
   end.catch(() => {}); // 下で受け取る前に失敗しても、エラーを二重に出さない
