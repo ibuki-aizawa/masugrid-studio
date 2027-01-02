@@ -158,7 +158,7 @@ function drawn(form: Form, plan: Plan): [string, string][] {
 /** 名前のほかに YAML に残る、自分で決めた文字。押印欄は、雛形を送るときは雛形のほうで挙げる */
 function wordsOf(diff: Json, stamps = true): [string, string][] {
   const out: [string, string][] = [], add = (label: string, v: unknown) => { if (typeof v === "string" && v.trim()) out.push([label, v.trim()]); };
-  const { labels, header, footer, revisions, cover, sections } = diff as { labels?: Json; header?: Json; footer?: Json; revisions?: { columns?: Columns | null }; cover?: Json & { approval?: string[] }; sections?: Record<string, Json> };
+  const { labels, header, footer, revisions, cover, sections, blocks } = diff as { labels?: Json; header?: Json; footer?: Json; revisions?: { columns?: Columns | null }; cover?: Json & { approval?: string[] }; sections?: Record<string, Json>; blocks?: Json };
   add("変更履歴のシート名", labels?.revisions); add("目次のシート名", labels?.toc);
   const bars = (of: Json, at = "") => { for (const [bar, name] of [[of.header, "ヘッダー"], [of.footer, "フッター"]] as const) if (isMap(bar)) for (const v of Object.values(bar)) add(at + name, v); };
   bars({ header, footer });
@@ -167,6 +167,7 @@ function wordsOf(diff: Json, stamps = true): [string, string][] {
     add("セクションの名前", name); add(`「${name}」のタイトル`, s.title); bars(s, `「${name}」の`);
     if (Array.isArray(s.columns)) add(`「${name}」の表の列`, (s.columns as { label: string }[]).map((c) => c.label).join("、"));
   }
+  for (const name of Object.keys(blocks ?? {})) add("囲みの名前", name);
   add("変更履歴の列", revisions?.columns?.map((c) => c.label).join("、"));
   if (stamps) add("押印欄", cover?.approval?.join("、"));
   return out;
