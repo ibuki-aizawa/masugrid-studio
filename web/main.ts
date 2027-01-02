@@ -33,6 +33,8 @@ import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type As
 import { readImage } from "./parts.ts";
 import { lineOf, placeOf, regions, type Region, type Zone } from "./regions.ts";
 import { save } from "./save.ts";
+import { yamlPane } from "./yaml.ts";
+import { applyYaml, lineOf as yamlLine, type Problem } from "../src/yaml.ts";
 import sampleText from "./prototype.md";
 import example from "../examples/form.xlsx";
 import corporate from "../themes/corporate-blue.yaml";
@@ -54,7 +56,7 @@ let pick: Sample | undefined; // 様式から見た目を選んでいる途中
 let comparing = false, compared = false; // compared は、参照元を選ぶ前に比較していたか
 let asset: string | undefined; // アセットの欄で見ている画像
 let aside: Aside | undefined; // 右の欄に、選んでいるものの代わりに出しているもの
-let sheetOpen: "list" | "side" | undefined; // 狭い画面で、下に出している欄
+let sheetOpen: "list" | "side" | "yaml" | undefined; // 狭い画面で、下に出している欄
 let manual: Record<string, string | null> = {}; // 画面で直した変数。見当を付け直しても残す。null は元の文字のまま
 let own: string | undefined; // 書いた原稿。なければ、テーマから作った見本
 let doc = false; // 仕様書として作っているか。テーマだけを作るときは false
@@ -159,7 +161,7 @@ function start(at?: Pick<Draft, "manual" | "own" | "doc" | "before" | "images">,
   const last_ = wish("view");
   view = !doc ? "canvas" : last_ === "write" || last_ === "canvas" ? last_ : "split";
   small = doc ? "write" : "canvas";
-  pen.openInfo(false); pen.notes([]); pen.set(own ?? "", true);
+  pen.openInfo(false); pen.notes([]); pen.set(own ?? "", true); yaml.reset();
   undo.length = redo.length = 0; last = snap();
   kept = { id: entry?.id ?? keep.newId(), entry, form: entry && form, images: entry && images, state: entry ? "saved" : "fresh" };
   drawState();
@@ -521,6 +523,12 @@ function back(from: Snap[], to: Snap[]): void {
   if (!s) return;
   to.push(last); last = s; recorded = 0;
   ({ form, own, images } = s); plan = copy(s.plan); manual = { ...s.manual };
+  settle();
+  pen.set(text());
+  draw(); later();
+}
+/** 無くなったものは、選んだままにしない */
+function settle(): void {
   if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : /^\d+\//.test(now) ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
   if (now?.startsWith("bars:") && !isReserved(now.slice(5)) && !places(text()).some((p) => p.name === now!.slice(5)) && !looksOf(plan)[now.slice(5)]) now = undefined;
   const name = sectionOf(now);
@@ -528,8 +536,6 @@ function back(from: Snap[], to: Snap[]): void {
     const left = places(text()).filter((p) => p.name === name).length;
     if (left) nth = Math.min(nth, left - 1); else { now = undefined; if (hasCanvas()) whenBuilt(first); }
   }
-  pen.set(text());
-  draw(); later();
 }
 
 // ---- 作り直す
@@ -602,7 +608,7 @@ async function make(): Promise<void> {
     }
     if (!figs?.waiting) built = at;
     if (own === undefined && result) pen.set(result.kit.sample);
-    drawCanvas(); drawTree(); drawTrouble(); pen.info(); pen.notes(notes());
+    drawCanvas(); drawTree(); drawTrouble(); syncYaml(); pen.info(); pen.notes(notes());
     const on = document.activeElement;
     if (!(on && $("side").contains(on) && /^(INPUT|TEXTAREA|SELECT)$/.test(on.tagName))) drawSide(); // 書いている途中の欄は作り直さない
     if (arrive) { arrive = false; first(); } else if (on?.id === "md" && edits === at) follow(pen.line);
@@ -647,12 +653,13 @@ function setView(v: View): void {
   if (pick && !hasCanvas()) endPick();
   draw();
   if (from === viewNow() || !hasCanvas() || arrive) return;
-  requestAnimationFrame(() => { // 狭くなって、はみ出したページを収め直す
-    const r = desk.room(), { cam } = desk, mid = (r.x + r.width / 2 - cam.x) / cam.k, far = (c: Card) => Math.max(c.box.x - mid, mid - c.box.x - c.box.width, 0);
-    const c = [...cards].sort((a, b) => far(a) - far(b))[0];
-    if (c && !waiting && c.box.width * cam.k > r.width) desk.show({ ...c.box, height: Math.min(c.box.height, c.box.width) }, "fit", false);
-    if (from !== "canvas") follow(pen.line);
-  });
+  requestAnimationFrame(() => { tuck(); if (from !== "canvas") follow(pen.line); });
+}
+/** 狭くなって、はみ出したページを収め直す */
+function tuck(): void {
+  const r = desk.room(), { cam } = desk, mid = (r.x + r.width / 2 - cam.x) / cam.k, far = (c: Card) => Math.max(c.box.x - mid, mid - c.box.x - c.box.width, 0);
+  const c = [...cards].sort((a, b) => far(a) - far(b))[0];
+  if (c && !waiting && c.box.width * cam.k > r.width) desk.show({ ...c.box, height: Math.min(c.box.height, c.box.width) }, "fit", false);
 }
 const mdPicker = $("md-picker") as HTMLInputElement, picturePicker = $("pictures") as HTMLInputElement;
 let picked: (files: File[]) => void; // 選んだ画像の行き先
@@ -1220,12 +1227,53 @@ function draw(): void {
   work.dataset.sheet = narrow.matches ? sheetOpen ?? "" : "";
   const v = viewNow(), name = $("name") as HTMLInputElement;
   work.dataset.view = v;
+  work.dataset.yaml = yamlNow() ? "on" : "off";
   work.dataset.panel = narrow.matches || v === "canvas" || aside || (v === "split" && panelOn) ? "on" : "off";
   name.setAttribute("aria-label", doc ? "文書名" : "テーマ名"); name.title = doc ? "文書名" : "テーマ名";
   if (document.activeElement !== name) name.value = nameNow();
-  drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide();
+  drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide(); syncYaml();
 }
 let viewed = "";
+// テーマの YAML
+let yamlOn = wish("yaml") === "on";
+const yamlNow = () => viewNow() === "canvas" && (narrow.matches ? sheetOpen === "yaml" : yamlOn);
+const yaml = yamlPane($("yaml"), { apply: readYamlText, close: () => openYaml(false) });
+function openYaml(on: boolean): void {
+  if (narrow.matches) { sheetOpen = on ? "yaml" : undefined; aside = undefined; } else { yamlOn = on; wish("yaml", on ? "on" : "off"); }
+  draw();
+  if (on) requestAnimationFrame(() => { tuck(); if (now) requestAnimationFrame(() => reveal(now)); });
+  if (on && !narrow.matches) yaml.focus();
+  if (!on) $("actions").querySelector<HTMLElement>("[data-yaml]")?.focus({ preventScroll: true });
+}
+/** 選んでいるものの設定が、YAML のどこにあるか */
+function yamlPath(): string[] | undefined {
+  const at = now ?? "", name = sectionOf(at), look = /^look:(\w+):/.exec(at)?.[1];
+  const key = (k: string) => (/^h[1-3]$/.test(k) ? ["headings", k] : k === "body" ? ["text"] : k === "table" ? ["table"] : undefined);
+  if (look) return ["sections", name!, ...(key(look) ?? [])];
+  if (name !== undefined) return ["sections", name];
+  if (at.startsWith("bars:")) return at === "bars:cover" ? ["cover"] : ["sections", at.slice(5), "frame"];
+  return at === "frame" ? ["header"] : at === "cover" ? ["sheets", "cover"] : at === "toc" ? ["sections", "toc"] : at === "history" ? ["revisions"] : key(at);
+}
+function syncYaml(): void {
+  if (!yamlNow() || !result) return;
+  const text = result.kit.theme, path = yamlPath();
+  yaml.sync(text, path && yamlLine(text, path));
+}
+/** YAML の文字を、画面の決めごとに移す */
+async function readYamlText(words: string): Promise<Problem[]> {
+  for (;;) {
+    const at = edits, mine = kept, r = await applyYaml(form, plan, words, text());
+    if (kept !== mine) return [];
+    if (at !== edits) continue; // 読む間に、画面で直した
+    if ("problems" in r) return r.problems;
+    const { history, toc } = plan.look, was = now, want = { history: r.plan.look.history.use, toc: r.plan.look.toc.use };
+    ({ form, plan } = r);
+    for (const page of ["history", "toc"] as const) if (own !== undefined && want[page] !== (page === "toc" ? toc : history).use) { plan.look[page].use = !want[page]; pageOn(page, want[page]); } // 原稿のセクションも足し引きする
+    now = was; settle();
+    record(false); draw(); later();
+    return [];
+  }
+}
 function drawViews(): void {
   const key = `${narrow.matches}/${viewNow()}`;
   if (key === viewed) return;
@@ -1289,6 +1337,7 @@ function drawActions(): void {
   $("actions").replaceChildren(...[
     !narrow.matches && view === "split" && h("button", { type: "button", className: "button", "aria-pressed": String(panelOn && !aside), title: "色、フォント、パーツなどの欄を、右に表示します", onclick: () => { panelOn = Boolean(aside) || !panelOn; aside = undefined; wish("panel", panelOn ? "on" : "off"); draw(); } }, "プロパティ"),
     hasOriginal(plan) && hasCanvas() && h("button", { type: "button", className: "button", "aria-pressed": String(comparing), title: "元の様式を、出力の下に並べて比較します", onclick: () => { pick = undefined; comparing = !comparing; if (narrow.matches) sheetOpen = undefined; draw(); requestAnimationFrame(comparing ? fitAll : first); } }, "比較"),
+    viewNow() === "canvas" && h("button", { type: "button", className: "button", "data-yaml": "", "aria-pressed": String(yamlNow()), title: "テーマの YAML を表示して、直接編集します", onclick: () => openYaml(!yamlNow()) }, "YAML"),
     h("button", { type: "button", className: "button primary", "aria-pressed": String(aside === "export"), onclick: () => show("export") }, "エクスポート"),
   ].filter((x) => x !== false));
 }

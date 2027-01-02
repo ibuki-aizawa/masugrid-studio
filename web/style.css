@@ -127,6 +127,33 @@ body.is-work > main { width: auto; }
 #work[data-view=split] #layers-open { display: flex; }
 #work[data-view=split] .left:not(.is-open) #tree { display: none; }
 #work[data-panel=off] > :is(.left, .right) { display: none !important; }
+/* テーマの YAML。キャンバスと設定のあいだに出す */
+#yaml { display: none; grid-area: 2 / 3; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; background: var(--paper); border-left: 1px solid var(--line); }
+#work[data-yaml=on] > #yaml { display: grid; }
+#work[data-yaml=on] { grid-template-columns: 244px minmax(0, 1fr) clamp(300px, 27vw, 440px) var(--info); }
+#work[data-yaml=on] .right { grid-area: 2 / 4; }
+.yaml-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line); }
+.yaml-head h2 { margin: 0; font: 600 12px/1.5 var(--mono); }
+.yaml-head .icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; background: none; border: 0; border-radius: 3px; cursor: pointer; }
+.yaml-scroll { overflow: auto; overscroll-behavior: contain; counter-reset: line; }
+.yaml-page { position: relative; min-width: 100%; width: max-content; min-height: 100%; }
+.yaml-back, #work #yaml-text { margin: 0; padding: 10px 16px 30vh 44px; font: 12px/1.7 var(--mono); letter-spacing: 0; tab-size: 2; white-space: pre; text-align: left; }
+.yaml-back { color: var(--ink); pointer-events: none; }
+#work #yaml-text { position: absolute; inset: 0; min-width: 100%; height: 100%; min-height: 0; overflow: hidden; resize: none; color: transparent; caret-color: var(--ink); background: none; border: 0; border-radius: 0; outline: 0; }
+#yaml-text::selection { color: transparent; background: rgb(31 111 178 / .3); }
+#yaml:focus-within .yaml-head { box-shadow: inset 0 -1px var(--focus); }
+.yaml-back div { position: relative; min-height: 1.7em; counter-increment: line; }
+.yaml-back div::before { content: counter(line); position: absolute; left: -40px; width: 28px; text-align: right; color: var(--muted); font-size: 11px; line-height: 20.4px; }
+.yaml-back b { font-weight: inherit; color: var(--focus); }
+.yaml-back i { font-style: inherit; color: var(--muted); }
+.yaml-back .is-at { background: var(--soft); box-shadow: -44px 0 var(--soft), 16px 0 var(--soft); }
+.yaml-back .is-bad { background: var(--seal-soft, rgb(178 58 46 / .1)); box-shadow: -44px 0 var(--seal-soft, rgb(178 58 46 / .1)), 16px 0 var(--seal-soft, rgb(178 58 46 / .1)); }
+.yaml-back .is-bad::before { color: var(--seal-text); font-weight: 700; }
+#yaml-says:not(:empty) { max-height: 200px; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); }
+#yaml-says p { margin: 0 0 6px; font-weight: 600; }
+#yaml-says ul { margin: 0; padding: 0; list-style: none; }
+#yaml-says li + li { margin-top: 4px; }
+#yaml-says .link { margin-right: 8px; padding: 2px 0; font: inherit; color: var(--seal-text); text-decoration: underline; background: none; border: 0; cursor: pointer; }
 #divider { position: relative; z-index: 7; background: var(--paper); border-inline: 1px solid var(--line); cursor: col-resize; touch-action: none; }
 #divider::before { content: ""; position: absolute; inset: 0 -5px; }
 #divider::after { content: ""; position: absolute; left: 1px; top: calc(50% - 14px); width: 3px; height: 28px; border-radius: 2px; background: var(--muted); }
@@ -495,6 +522,11 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
   #work[data-view=canvas] { grid-template-columns: 200px minmax(0, 1fr) var(--info); }
   #tools span { display: none; }
   #tools button { min-width: 36px; height: 36px; }
+  /* 狭い画面では、キャンバスの下に出す */
+  #work[data-yaml=on] { grid-template: auto minmax(0, 1fr) minmax(0, 44%) / 200px minmax(0, 1fr) var(--info); }
+  #work[data-yaml=on] .left { grid-row: 2 / 4; }
+  #work[data-yaml=on] .right { grid-area: 2 / 3 / 4 / 4; }
+  #yaml { grid-area: 3 / 2; border-left: 0; border-top: 1px solid var(--line); }
 }
 /* スマホ。上に名前とエクスポート、その下で原稿とキャンバスを切り替える。一覧と設定は、下から出す */
 @media (max-width: 860px), (max-height: 480px) {
@@ -535,6 +567,13 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
   #ruler-x, #ruler-y, #canvas::before { display: none; }
   #work #tree, #work #side { display: none; grid-area: 4 / 1 / 5 / 3; border-top: 1px solid var(--line); background: var(--paper); }
   #work[data-sheet=list] #tree, #work[data-sheet=side] #side { display: block; }
+  #work[data-sheet=yaml] { grid-template: auto auto minmax(0, 1fr) minmax(0, 50%) auto / minmax(0, 1fr) auto; }
+  #yaml { grid-area: 4 / 1 / 5 / 3; border-left: 0; border-top: 1px solid var(--line); }
+  .yaml-back, #work #yaml-text { font-size: 16px; }
+  .yaml-head { padding-block: 0; }
+  .yaml-head .icon { width: 44px; height: 44px; }
+  .yaml-back div::before { line-height: 27.2px; }
+  #yaml-says .link { min-height: 44px; }
   #work[data-view=canvas] > #tools { grid-area: 5 / 1 / 6 / 3; place-self: stretch; margin: 0; max-width: none; position: relative; justify-content: space-around; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
   #tools > div, #tools > .phone { display: flex; border: 0 !important; }
   #tools .wide { display: none; }
