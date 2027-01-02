@@ -1,6 +1,6 @@
 // ページを作る。node scripts/build.ts で dist/ に出す。--single <ファイル> を付けると、1枚の HTML にまとめる。
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build, type BuildOptions } from "esbuild";
 
@@ -34,6 +34,7 @@ const licenses = await licenseText();
 if (single > 0) {
   const inline = (js: string) => js.replaceAll("</script", "<\\/script").replaceAll("\uFFFD", "\\uFFFD");
   let page = swap(html, /<!-- お客様の様式を[^]*?form-action 'none'">\n/, "");
+  page = swap(page, /<link rel="canonical"[^]*?<meta name="twitter:card".*\n/, ""); // 公開しているページの住所と画像なので、1枚にまとめたものには入れない
   page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="Masugrid Studio の試作です。Markdown で仕様書を書き、表紙、見出し、表の見た目を同じ画面で編集して、Excel 方眼紙にエクスポートします。テーマだけを作ることも、Excel の様式をインポートすることもできます。">`);
   page = swap(page, '<script src="mode.js"></script>', `<script>${inline(text(mode))}</script>`);
   page = swap(page, '<link rel="stylesheet" href="style.css">', `<style>${text(css)}</style>`);
@@ -53,6 +54,7 @@ if (single > 0) {
   }
   await writeFile(join(dist, "index.html"), page);
   await writeFile(join(dist, "licenses.txt"), licenses);
+  await cp(join(root, "web/og.png"), join(dist, "og.png"));
 }
 
 /** まとめた JavaScript に入ったライブラリの、著作権表示を集める */
