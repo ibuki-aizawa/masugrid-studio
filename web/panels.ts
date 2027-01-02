@@ -192,8 +192,8 @@ function whole(d: Desk): HTMLElement[] {
       h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
       h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; d.changed(); } }),
     ]))),
-    !d.doc && part(h("h3", {}, "原稿"), h("p", { className: "hint" }, d.own === undefined ? "プレビューには、テーマから作った見本を使っています。自分の文書に書き換えて試せます" : "プレビューに使う原稿を、編集しています"),
-      h("div", { className: "row tight" }, button("原稿を編集", () => d.toText()), d.own !== undefined && button("元の見本に戻す", () => d.reset()))),
+    !d.doc && part(h("h3", {}, "原稿"), h("p", { className: "hint" }, d.own === undefined ? "プレビューには、テーマから作ったサンプルを使っています。自分の文書に書き換えて試せます" : "プレビューに使う原稿を、編集しています"),
+      h("div", { className: "row tight" }, button("原稿を編集", () => d.toText()), d.own !== undefined && button("元のサンプルに戻す", () => d.reset()))),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
       ["テキストを編集", "ダブルクリック、Enter"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
@@ -259,7 +259,7 @@ function toc(d: Desk): HTMLElement[] {
   if (!toc.use) return off(d, "目次", "見出しから自動生成する一覧です", "toc");
   return [reservedHead("目次", here ? "見出しから自動生成します。場所は、原稿に書いた所です" : "見出しから自動生成します。原稿に書かなくても、最初の章の前に付きます", '<section class="toc">'),
     ...(d.own === undefined ? [] : here ? [moves(d, here, "場所"), part(h("div", { className: "row tight" }, button("自動の場所に戻す", () => d.edit(dropSection(d.text, here), "目次を自動の場所に戻しました", { name: "toc", at: 0 }))))]
-      : [part(h("h3", {}, "場所"), h("p", { className: "hint" }, "場所を変えたり、文章を足したりするときは、原稿に書き出します"), h("div", { className: "row tight" }, button("原稿に書き出す", () => { const made = writeToc(d.text); d.edit(made.md, "目次を原稿に書き出しました", { name: "toc", at: 0, line: made.line }); })))]),
+      : [part(h("h3", {}, "場所"), h("p", { className: "hint" }, "場所を変えたり、文章を足したりするときは、原稿に挿入します"), h("div", { className: "row tight" }, button("原稿に挿入", () => { const made = writeToc(d.text); d.edit(made.md, "目次を原稿に挿入しました", { name: "toc", at: 0, line: made.line }); })))]),
     bandRow(d, "toc"), designs(d, "toc"), rename(d, toc)];
 }
 export const link = (d: Desk, to: Pick, label: string) => h("button", { type: "button", className: "link", onclick: () => d.choose(to) }, label);
@@ -406,7 +406,7 @@ function output(d: Desk): HTMLElement[] {
     head("エクスポート", `「${d.name}」を、いまの原稿と見た目で出力します`, close),
     part(excel(true), one, h("div", { className: "row tight" }, put(Object.keys(d.images).some((k) => pictures(d.own ?? "").some((p) => nameOf(p) === k)) ? "原稿と画像をエクスポート（zip）" : "原稿をエクスポート（.md）", "", one, () => bundle(d.base, d.own ?? "", d.images)))),
     ...(notes ? [notes] : []),
-    fold("theme-out", "テーマをエクスポート", undefined, h("p", { className: "hint" }, "この見た目を、CLI で使ったり、人に渡したりできます。同封する sample.md は見本で、この仕様書の内容は入りません。表紙やヘッダーフッターに直接書いたテキストは入ります。"),
+    fold("theme-out", "テーマをエクスポート", undefined, h("p", { className: "hint" }, "この見た目を、CLI で使ったり、人に渡したりできます。同封する sample.md はサンプルで、この仕様書の内容は入りません。表紙やヘッダーフッターに直接書いたテキストは入ります。"),
       field("テーマ名", h("input", { value: plan.name, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) plan.name = v; d.changed(true); } })),
       h("div", { className: "row" }, zip(false)), two, files, h("h3", { className: "later" }, "使い方"), ...usage),
     fold("post-out", "テーマギャラリーに投稿", undefined, ...post),
@@ -415,7 +415,7 @@ function output(d: Desk): HTMLElement[] {
   return [
     head("エクスポート", `「${plan.name}」のテーマです。テーマ名は、左上で変更できます`, close),
     part(zip(true), two,
-      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とヘッダーフッターの枠、sample.md は見本の原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`), files),
+      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とヘッダーフッターの枠、sample.md はサンプル原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`), files),
     part(h("h3", {}, "Excel"), h("p", { className: "hint" }, "いまプレビューしている内容を、Excel にします。"), h("div", { className: "row tight" }, excel(false), button("このテーマで仕様書を書く", () => d.another()))),
     part(h("h3", {}, "使い方"), ...usage),
     ...(notes ? [notes] : []),
