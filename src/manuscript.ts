@@ -1,4 +1,5 @@
 // 原稿(Markdown)の読み書き。行の番号を保ったまま見出しと表を見つけ、先頭の文書情報と表を書き換える。
+import { historySection } from "./sections.ts";
 import { parse, parseDocument, stringify } from "yaml";
 
 /** 飾りの記号と空白を除いた文字。Excel のセルの文字と比べるときに使う */
@@ -95,12 +96,12 @@ export const valuesOf = (md: string, keys: readonly string[]): Record<string, st
 };
 
 /** 新しい文書の、書き始めの原稿。keys は、テーマが使う変数 */
-export function starter(keys: readonly string[], columns: readonly string[], today: string, keep: Record<string, string> = {}): string {
+export function starter(keys: readonly string[], columns: readonly { label: string; field: string }[], today: string, keep: Record<string, string> = {}): string {
   const first: Record<string, string> = { title: "新しい仕様書", version: "1.0", date: today, updated: today };
   const info: Record<string, unknown> = {};
   for (const k of new Set(["title", ...keys])) if (k !== "sheet") info[k] = first[k] ?? keep[k] ?? "";
-  if (columns.length) info.revisions = [Object.fromEntries(columns.map((c) => [c, ({ version: "1.0", date: today, description: "新規作成", kind: "新規", author: keep.author ?? "" } as Record<string, string>)[c] ?? ""]))];
-  return `---\n${stringify(info, { lineWidth: 0 })}---\n\n# はじめに\n\n## 目的\n\nこの文書の目的を書きます。\n\n## 用語\n\n| 用語 | 意味 |\n| --- | --- |\n|  |  |\n\n# 機能\n\n## 機能の一覧\n\n- \n`;
+  const log = columns.length ? `${historySection(columns, [Object.fromEntries(columns.map(({ field: c }) => [c, ({ version: "1.0", date: today, description: "新規作成", kind: "新規", author: keep.author ?? "" } as Record<string, string>)[c] ?? ""]))])}\n\n` : "";
+  return `---\n${stringify(info, { lineWidth: 0 })}---\n\n${log}# はじめに\n\n## 目的\n\nこの文書の目的を書きます。\n\n## 用語\n\n| 用語 | 意味 |\n| --- | --- |\n|  |  |\n\n# 機能\n\n## 機能の一覧\n\n- \n`;
 }
 
 const PICTURE = /(!\[[^\]]*\]\(\s*<?)([^)>"]+?)(?=>?\s*(?:"[^"]*")?\s*\))/g;

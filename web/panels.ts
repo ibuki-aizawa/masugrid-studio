@@ -11,6 +11,7 @@ import { mainColor, recolor, type Orientation, type Start } from "../src/scratch
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
 import { assets } from "./assets.ts";
+import { adding, section } from "./sections.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
 import { FONTS, keySelect, place, style, textPanel, type Ctx } from "./parts.ts";
 import { openPost } from "./post.ts";
@@ -21,7 +22,7 @@ export type Sample = "h1" | "h2" | "h3" | "table";
 export type Pick = string | undefined;
 /** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
 export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
-export type Aside = "export" | "assets";
+export type Aside = "export" | "assets" | "sections";
 /** 画面の様子と、直したあとにすること */
 export interface Desk {
   readonly form: Form; readonly plan: Plan; readonly result: Result | undefined;
@@ -49,6 +50,11 @@ export interface Desk {
   /** 選んだファイルに差し替える。まだない画像なら、その名前で足す */
   swapPicture(name: string): void;
   dropPictures(names: string[]): void;
+  /** 同じ名前のセクションが並ぶとき、そのうちの何番目を選んでいるか */
+  readonly place: number;
+  choosePlace(name: string, at: number): void;
+  /** 原稿を入れ替える。said は知らせる文。to は、そのあとに選ぶセクション */
+  edit(md: string, said: string | undefined, to?: { name: string; at: number; line?: number }): void;
   /** 原稿のその行を見せる */
   toLine(line: number): void;
   /** いまの内容で作り終えた Excel を待つ。作れなければ、理由を投げる */
@@ -92,10 +98,11 @@ export const button = (label: string, onclick: () => void, className = ""): HTML
 
 /** 今の選び方に合う欄 */
 export function panel(d: Desk): HTMLElement[] {
-  if (d.aside) return d.aside === "export" ? output(d) : assets(d);
+  if (d.aside) return d.aside === "export" ? output(d) : d.aside === "sections" ? adding(d) : assets(d);
   const { now } = d;
   if (!now) return whole(d);
   if (now.startsWith("sheet:")) return roles(d, Number(now.slice(6)));
+  if (now.startsWith("section:")) return section(d, now.slice(8));
   return ({ cover, frame, history, toc, body, table, h1: (x: Desk) => heading(x, 0), h2: (x: Desk) => heading(x, 1), h3: (x: Desk) => heading(x, 2) } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
 }
 
@@ -237,14 +244,14 @@ const rename = (d: Desk, at: { label: string }) => part(h("h3", {}, "シート�
 function history(d: Desk): HTMLElement[] {
   const { history } = d.plan.look;
   if (!history.use) return off(d, "変更履歴", "いつ、誰が、どこを変えたかの表です。原稿に書いた履歴を出力します", "history");
-  return [head("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の文書情報に書きます"), rename(d, history), info(d, "変更履歴の行は、文書情報で追加します"),
+  return [head("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の表です。「文書情報」の欄でも編集できます"), rename(d, history), info(d, "変更履歴の行は、文書情報で追加します"),
     part(h("h3", {}, "表"), stepper("行数（空行を含む）", history.rows, [0, 60], (v) => { history.rows = v; d.changed(); }), columns(d), h("p", { className: "hint" }, "色と線は「表」のスタイルと同じです"), link(d, "table", "表のスタイルを編集"))];
 }
 function toc(d: Desk): HTMLElement[] {
   const { toc } = d.plan.look;
   return toc.use ? [head("目次", "見出しから自動生成します"), rename(d, toc)] : off(d, "目次", "見出しから自動生成する一覧です", "toc");
 }
-const link = (d: Desk, to: Pick, label: string) => h("button", { type: "button", className: "link", onclick: () => d.choose(to) }, label);
+export const link = (d: Desk, to: Pick, label: string) => h("button", { type: "button", className: "link", onclick: () => d.choose(to) }, label);
 
 // ---- 本文の見た目
 

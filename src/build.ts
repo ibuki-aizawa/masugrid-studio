@@ -1,4 +1,5 @@
 // 決めごと(Plan)と様式から、Masugrid のテーマ一式(theme.yaml と template.xlsx)を作る。
+import { historySection } from "./sections.ts";
 import { stringify } from "yaml";
 import { writeXlsx, type Border, type Cell, type Edge, type SheetData, type Style } from "../masugrid/src/xlsx.ts";
 import { itemId, type Plan } from "./guess.ts";
@@ -302,7 +303,7 @@ function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json
   const { extends: parent = "standard", cover: _, ...base } = plan.base ?? plan.more ?? {}; // 表紙は雛形にあるので、cover は書かない
   const kept = (base.headings ?? {}) as Record<string, object>;
   const under = (level: "h4" | "h5" | "h6") => (plan.base ? { ...kept[level], color: (kept[level] as { color?: string } | undefined)?.color ?? look.color } : { ...below, ...kept[level] });
-  return merge(base, {
+  const out = merge(base, {
     name: plan.name, extends: parent, excelTemplate: TEMPLATE,
     text: { font: look.font, size: look.size, color: look.color },
     headings: { h1: heading(look.headings[0]), h2: heading(look.headings[1]), h3: heading(look.headings[2]), h4: under("h4"), h5: under("h5"), h6: under("h6") },
@@ -313,6 +314,8 @@ function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json
     labels: { cover: COVER, revisions: look.history.label, toc: look.toc.label },
     ...plan.bars,
   });
+  if (plan.sections) { if (Object.keys(plan.sections).length) out.sections = plan.sections as Json; else delete out.sections; }
+  return out;
 }
 
 function themeYaml(form: Form, plan: Plan, theme: Json): string {
@@ -357,6 +360,7 @@ function sampleDocument(form: Form, plan: Plan): string {
   const { history } = plan.look;
   const value = (k: string) => plan.samples[k] || exampleOf(k);
   const front: Record<string, unknown> = { title: value("title") };
+  let log = "";
   for (const k of placeholders(form, plan)) front[k] = value(k);
   if (history.use) {
     const row = (n: number): Record<string, string> => ({
@@ -364,9 +368,10 @@ function sampleDocument(form: Form, plan: Plan): string {
       description: n ? "用語の表を足した" : "新しく作成", reason: n ? "指摘の反映" : "", author: n ? "山田" : "佐藤", approver: "鈴木", reviewer: "田中",
     });
     const fields = history.columns?.map((c) => c.field).filter((f) => f !== "no") ?? ["version", "date", "author", "description"];
-    front.revisions = [0, 1].map((n) => Object.fromEntries(fields.map((f) => [f, row(n)[f] ?? ""]).filter(([, v]) => v !== "")));
+    const columns = history.columns ?? fields.map((field, i) => ({ field, label: ["版", "日付", "担当", "改訂内容"][i]! }));
+    log = `${historySection(columns, [row(0), row(1)])}\n\n`;
   }
-  return `---\n${stringify(front, { lineWidth: 0 })}---\n\n${SAMPLE}`;
+  return `---\n${stringify(front, { lineWidth: 0 })}---\n\n${log}${SAMPLE}`;
 }
 
 const SAMPLE = `# はじめに

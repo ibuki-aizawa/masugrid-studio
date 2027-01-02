@@ -25,11 +25,13 @@ import { figures, imageBox, type Taken } from "./figures.ts";
 import { dropped, sort } from "./incoming.ts";
 import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
+import { dropSection, labelFor, looksOf, places, setRevisions, tidyLooks } from "../src/sections.ts";
 import { writer, type Note } from "./manuscript.ts";
 import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Aside, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
 import { lineOf, placeOf, regions, type Region, type Zone } from "./regions.ts";
 import { save } from "./save.ts";
+import sampleText from "./prototype.md";
 import example from "../examples/form.xlsx";
 import corporate from "../themes/corporate-blue.yaml";
 import formal from "../themes/formal.yaml";
@@ -39,10 +41,11 @@ import modern from "../themes/modern.yaml";
 const $ = (id: string) => document.getElementById(id)!;
 type Adding = "text" | "key" | "image" | "stamps" | "box" | "line";
 /** 変換した Excel の、キャンバスに出す分。作り直しに失敗したときは、前のものを見せ続ける */
-interface Shown { sheets: { sheet: TemplateSheet; kind: "history" | "toc" | "body"; zones: Region[] }[]; cover?: TemplateSheet }
+interface Shown { sheets: { sheet: TemplateSheet; kind: "history" | "toc" | "body"; zones: Region[]; from?: { name: string; at: number } }[]; cover?: TemplateSheet }
 
 let form: Form, plan: Plan;
 let now: Picked; // 選んでいるもの
+let nth = 0; // 同じ名前のセクションのうち、選んでいるもの
 let anchor = ""; // 同じ見た目のものが並ぶとき、そのうちの押したところ
 let tool: Adding | undefined; // これから置くパーツ
 let pick: Sample | undefined; // 様式から見た目を選んでいる途中
@@ -130,7 +133,7 @@ const columns = () => (plan.look.history.use ? (plan.look.history.columns ?? STA
 /** 新しい仕様書の、書き始めの原稿。会社名や作成者など、文書ごとに変わらないものは引き継ぐ */
 function blankText(from?: string): string {
   const { title: _, subtitle: __, document_id: ___, version: ____, date: _____, ...rest } = (from && front(from)?.fields) || {};
-  return starter(placeholders(form, plan), columns()?.map((c) => c.field) ?? [], today(), rest);
+  return starter(placeholders(form, plan), columns() ?? [], today(), rest);
 }
 /** いまの見た目のまま、別の仕様書を書き始める。いまのドラフトは残る */
 async function another(): Promise<void> {
@@ -302,7 +305,9 @@ function swapBack(): void {
 }
 /** 見た目だけを、ほかのテーマか様式に替える。原稿はそのまま */
 function wear(next: { form: Form; plan: Plan }): void {
+  const worn = looksOf(plan), { sections: kept = looksOf(next.plan) } = next.plan;
   ({ form, plan } = next);
+  plan.sections = { ...worn, ...kept }; // 原稿で使っているセクションの見た目は、テーマを替えても残す
   manual = {}; now = undefined; pick = undefined; comparing = false;
   changed(true);
   pen.info();
@@ -510,6 +515,10 @@ function back(from: Snap[], to: Snap[]): void {
   to.push(last); last = s; recorded = 0;
   ({ form, own, images } = s); plan = copy(s.plan); manual = { ...s.manual };
   if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : now.includes("/") ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
+  if (now?.startsWith("section:")) { // 追加を取り消して無くなったページは、選んだままにしない
+    const left = places(text()).filter((p) => `section:${p.name}` === now).length;
+    if (left) nth = Math.min(nth, left - 1); else { now = undefined; if (hasCanvas()) whenBuilt(first); }
+  }
   pen.set(text());
   draw(); later();
 }
@@ -554,6 +563,7 @@ async function make(): Promise<void> {
     figs = undefined;
     const from = performance.now();
     try {
+      if (own !== undefined) tidyLooks(plan, own);
       const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0, skip = plan.body >= 0 ? plan.frame : 0;
       const warnings: string[] = [], text = own ?? kit.sample, box: { figs?: Taken } = {};
       const xlsx = await convert(text, {
@@ -569,9 +579,10 @@ async function make(): Promise<void> {
       figs = box.figs;
       const sheets = readSheets(xlsx), cover = covered ? sheets.shift() : undefined;
       const kinds = sheets.map((s) => (history.use && s.name === history.label ? "history" : toc.use && s.name === toc.label ? "toc" : "body"));
+      const froms = match(sheets.map((s) => s.name), kinds, text);
       const found = regions(sheets.filter((_, i) => kinds[i] === "body"), text, skip);
       result = { kit, xlsx: figs?.waiting || figs?.broken.length ? undefined : xlsx, warnings, broken: figs?.broken ?? [] };
-      shown = { cover, sheets: sheets.map((s, i) => ({ sheet: onPage(s), kind: kinds[i]!, zones: kinds[i] === "body" ? found.shift()! : [] })) };
+      shown = { cover, sheets: sheets.map((s, i) => ({ sheet: onPage(s), kind: kinds[i]!, zones: kinds[i] === "body" ? found.shift()! : [], ...(froms[i] && { from: froms[i] }) })) };
       error = "";
     } catch (e) {
       if (!live()) return;
@@ -587,6 +598,18 @@ async function make(): Promise<void> {
     if (arrive) { arrive = false; first(); } else if (on?.id === "md" && edits === at) follow(pen.line);
     took = performance.now() - from;
   } while (figs?.waiting);
+}
+/** できたシートが、原稿のどのセクションのものか。原稿の順に、題と同じ名前のシートを探す */
+function match(names: string[], kind: string[], md: string): ({ name: string; at: number } | undefined)[] {
+  const out: ({ name: string; at: number } | undefined)[] = names.map(() => undefined), count: Record<string, number> = {}, flat = (s: string) => s.normalize("NFKC").replace(/[\s\\/?*[\]:'`_]/g, "");
+  let here = 0;
+  for (const p of places(md)) {
+    if (p.name === "toc" || p.name === "revisions") continue;
+    const at = count[p.name] = (count[p.name] ?? -1) + 1, want = flat(p.head?.text ?? plan.sections?.[p.name]?.title ?? p.name).slice(0, 24);
+    const i = names.findIndex((n, i) => i >= here && kind[i] === "body" && flat(n).includes(want));
+    if (i >= 0) { out[i] = { name: p.name, at }; here = i + 1; }
+  }
+  return out;
 }
 const lineIn = (message: string) => { const n = /(\d+) 行目/.exec(message)?.[1]; return n === undefined ? undefined : Number(n) - 1; };
 /** 原稿の欄の下に出す、確認すること */
@@ -639,6 +662,7 @@ const pen = writer($("writer"), {
   pickImages: () => pickPictures((f) => void addImages(f, "put")),
   openFile: () => mdPicker.click(),
   openAssets: () => show("assets"),
+  openSections: () => show("sections"),
   info: () => ({ keys: placeholders(form, plan), columns: columns() }),
 });
 for (const input of [mdPicker, picturePicker]) input.addEventListener("change", () => {
@@ -690,6 +714,8 @@ interface Card {
   zones: Region[];
   /** 比較する相手の、元の様式のシート */
   before?: number;
+  /** 名前付きセクションのページなら、その名前と、同じ名前のうちの何番目か */
+  from?: { name: string; at: number };
 }
 let cards: Card[] = [], onSide = "";
 const GAP = 88;
@@ -725,7 +751,7 @@ function makeCards(): Card[] {
   for (const s of list) {
     const first = s === body;
     if (first && frame && !within) { const lid = h("div", { className: "lid" }, frame.view.el); add({ key: "frame", title: "ページ枠", pick: "frame", el: lid, sheet: frame.view.sheet, edit: frame, height: frame.high, before: plan.body }); }
-    add({ key: s.kind === "body" ? `body:${list.filter((x) => x.kind === "body").indexOf(s)}` : s.kind, title: s.sheet.name, pick: s.kind === "body" ? "body" : s.kind, el: paperOf(s.sheet), sheet: s.sheet, zones: s.zones,
+    add({ key: s.kind === "body" ? `body:${list.filter((x) => x.kind === "body").indexOf(s)}` : s.kind, title: s.sheet.name, pick: s.from ? `section:${s.from.name}` : s.kind, ...(s.from && { from: s.from }), el: paperOf(s.sheet), sheet: s.sheet, zones: s.zones,
       ...(first && within && { edit: frame }), before: s.kind === "history" ? find(/(改訂|変更|改定|更新)履歴/) : s.kind === "toc" ? find(/目次/) : first && within && plan.body >= 0 && hasOriginal(plan) ? plan.body : undefined });
   }
   return out;
@@ -755,22 +781,23 @@ function drawCanvas(): void {
   drawRulers();
 }
 function drawCard(c: Card): HTMLElement {
-  const { edit } = c, lidded = edit && c.pick === "body"; // 本文の上に、直せるページ枠を重ねる
-  const el = h("div", { className: `card${now !== undefined && c.pick === now ? " is-now" : ""}`, "data-key": c.key },
-    h("button", { type: "button", className: "card-name", onclick: () => choose(c.pick) }, c.title), h("div", { className: "sheet-box" }, c.el));
+  const { edit } = c, lidded = edit && c.key.startsWith("body:"); // 本文の上に、直せるページ枠を重ねる
+  const el = h("div", { className: `card${now !== undefined && c.pick === now ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key },
+    h("button", { type: "button", className: "card-name", onclick: () => { if (c.from) { nth = c.from.at; choose(c.pick); const p = places(text()).filter((p) => p.name === c.from!.name)[nth]; if (p && hasPen()) toText(p.from); } else choose(c.pick); } }, c.title, c.from && h("small", {}, "セクション")), h("div", { className: "sheet-box" }, c.el));
   Object.assign(el.style, { left: `${c.box.x}px`, top: `${c.box.y}px`, width: `${c.box.width}px`, height: `${c.box.height}px` });
   const at = (b: HTMLElement, box: Box) => Object.assign(b.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
   c.zones.forEach((z, i) => {
     const key = `${c.key}/${i}`, b = h("button", { type: "button", tabIndex: -1, "data-id": key, className: `zone${now === z.what ? " is-now" : ""}${anchor === key && now === z.what ? " is-anchor" : ""}`, "aria-label": `${NAMES[z.what]}: ${z.text}`, onclick: (e: MouseEvent) => {
       const y = desk.at(e).y - c.box.y, row = e.detail ? z.rows.find((r) => y >= r.y && y < r.y + r.height) : undefined;
-      anchor = key; following = undefined; choose(z.what);
+      anchor = key; following = undefined;
+      if (c.from) { nth = c.from.at; choose(c.pick); } else choose(z.what);
       if (hasPen() || e.detail > 1) toText(lineOf(text(), z, row?.text ?? ""), e.detail > 1); // 続けて2回押すと、そこから書ける
     } }, h("b", {}, NAMES[z.what]));
     at(b, z.box); el.append(b);
   });
   if (c.key.startsWith("body:") && plan.body >= 0 && !(edit && lidded)) { // 2つ目からの章の枠。押すと、ページ枠を選ぶ
     const first = cards.find((x) => x.edit?.index === plan.body);
-    if (first && first.pick === "body") { const b = h("button", { type: "button", tabIndex: -1, className: `zone${now === "frame" ? " is-now" : ""}`, "aria-label": "ページ枠", onclick: () => choose("frame") }, h("b", {}, "ページ枠")); at(b, { x: 0, y: 0, width: c.box.width, height: first.edit!.high }); el.append(b); }
+    if (first && first.key.startsWith("body:")) { const b = h("button", { type: "button", tabIndex: -1, className: `zone${now === "frame" ? " is-now" : ""}`, "aria-label": "ページ枠", onclick: () => choose("frame") }, h("b", {}, "ページ枠")); at(b, { x: 0, y: 0, width: c.box.width, height: first.edit!.high }); el.append(b); }
   }
   if (edit) {
     if (lidded) {
@@ -807,7 +834,7 @@ function boxOf(id: Picked): Box | undefined {
     if (at) return on(at.c, at.z.box);
   }
   if (id === "frame") { const c = cards.find((c) => c.edit?.index === plan.body); return c && on(c, { x: 0, y: 0, width: c.box.width, height: c.edit!.high }); }
-  const c = cards.find((c) => c.pick === id);
+  const c = cards.find((c) => c.pick === id && (!c.from || c.from.at === nth)) ?? cards.find((c) => c.pick === id);
   return c && { ...c.box };
 }
 /** 見えていなければ、見える所へ動かす。ページは、上の端が見えるようにする */
@@ -849,6 +876,7 @@ function drawRulers(): void {
 
 /** show を付けると、キャンバスの見えるところへ動かす。一覧から選んだときに使う */
 function choose(id: Picked, show = false): void {
+  if (id !== now && show && id?.startsWith("section:")) nth = 0;
   if (show && isZone(id) && id !== now) anchor = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).find(({ z }) => z.what === id)?.key ?? "";
   now = id; aside = undefined; menu(false);
   if (pick) endPick();
@@ -1020,6 +1048,18 @@ const api: Desk = {
   get form() { return form; }, get plan() { return plan; }, get result() { return result; }, get now() { return now; }, get comparing() { return comparing; }, get aside() { return aside; }, get post() { return post; },
   get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get images() { return images; }, get text() { return text(); }, get former() { return before && (before.own ?? ""); },
   changed, remove, finished, toInfo,
+  get place() { return nth; },
+  choosePlace: pickPlace,
+  edit(md, said, to) {
+    own = md; pen.set(md);
+    nth = to?.at ?? 0; aside = undefined;
+    if (to) now = `section:${to.name}`; else if (now?.startsWith("section:") && !places(md).some((p) => `section:${p.name}` === now)) now = undefined;
+    if (narrow.matches && !to) sheetOpen = undefined;
+    changed(true);
+    if (said) say(said, "file", 8000, ["元に戻す", () => back(undo, redo)]);
+    if (to?.line !== undefined && hasPen()) { const { line } = to; requestAnimationFrame(() => pen.go(line)); }
+    if (to) whenBuilt(() => { if (now === `section:${to.name}`) reveal(now); });
+  },
   toText(what) { const all = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).filter(({ z }) => z.what === what); toText((all.find(({ key }) => key === anchor) ?? all[0])?.z.line, what !== undefined); },
   another: () => void another(),
   reset() { own = undefined; pen.set(result?.kit.sample ?? ""); changed(true); },
@@ -1059,7 +1099,25 @@ const api: Desk = {
     return { sheet: s, width: sum(s.colPx), height: sheet === plan.body ? starts(s.rowPx)[plan.frame]! : sum(s.rowPx) };
   },
 };
+/** 同じ名前のセクションのうち、1つを選ぶ */
+function pickPlace(name: string, at: number): void {
+  nth = at;
+  choose(`section:${name}`);
+  const p = places(text()).filter((p) => p.name === name)[at];
+  if (p && hasPen() && !narrow.matches) pen.go(p.from);
+  requestAnimationFrame(() => reveal(now));
+}
+/** 次に変換し終わってから行う */
+function whenBuilt(go: () => void): void { const mine = count; const wait = () => { if (count === mine) setTimeout(wait, 60); else setTimeout(go, 160); }; wait(); }
 function pageOn(page: "cover" | "frame" | "history" | "toc", on: boolean): void {
+  if (own !== undefined && page === "history") { // 変更履歴は原稿の中の表なので、原稿にも足し引きする
+    const p = places(own).find((p) => p.name === "revisions");
+    plan.look.history.use = on;
+    if (!on && p) { own = dropSection(own, p); say("変更履歴を原稿から削除しました", "file", 8000, ["元に戻す", () => back(undo, redo)]); }
+    if (on) say("");
+    if (on && !p) own = setRevisions(own, columns() ?? [], [{ version: front(own)?.fields.version || "1.0", date: today(), description: "新規作成", author: front(own)?.fields.author ?? "" }]);
+    pen.set(own);
+  }
   if (page === "history" || page === "toc") plan.look[page].use = on;
   if (page === "cover") plan.cover = on ? 0 : -1;
   if (page === "frame") {
@@ -1186,6 +1244,12 @@ function drawTree(): void {
     return [...order([...own, ...all.filter(set).map(it)]), ...(rest.length ? [h("li", { className: "is-deep" }, h("details", { "data-name": `rest${sheet}`, open: rest.some((i) => i.id === now) || undefined }, h("summary", {}, `固定のテキスト ${rest.length}`), h("ul", {}, order(rest.map(it)))))] : [])];
   };
   const { history, toc } = plan.look, base = Boolean(plan.base);
+  const spots = places(text()), looks = looksOf(plan), names = [...new Set([...spots.map((p) => p.name), ...Object.keys(looks)])].filter((n) => n !== "toc" && n !== "revisions");
+  const sections = names.flatMap((n) => {
+    const mine = spots.filter((p) => p.name === n), id = `section:${n}`;
+    return [row(id, labelFor(n, spots, looks[n]), "page", { note: mine.length > 1 ? `${mine.length} ページ` : mine.length ? "セクション" : "未使用", off: !mine.length }),
+      ...(mine.length > 1 ? mine.map((p, i) => h("li", { className: `is-deep${!aside && now === id && nth === i ? " is-here" : ""}` }, h("button", { type: "button", className: "go", "data-go": `${id}/${i}`, onclick: () => pickPlace(n, i) }, h("span", {}, p.head?.text || `${i + 1}ページ目`)))) : [])];
+  });
   const on = (page: "cover" | "frame" | "history" | "toc", name: string, is: boolean) => toggle(name, is, (v) => pageOn(page, v));
   const group = (title: string, ...kids: (HTMLElement | HTMLElement[] | false)[]) => h("section", {}, h("h2", {}, title), h("ul", {}, ...kids));
   tree.replaceChildren(
@@ -1195,6 +1259,8 @@ function drawTree(): void {
       row("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }), plan.cover >= 0 && inside(plan.cover),
       row("history", base ? "変更履歴" : history.label, "list", { off: !history.use, on: on("history", "変更履歴", history.use) }),
       row("toc", "目次", "list", { off: !toc.use, on: on("toc", "目次", toc.use) }),
+      ...sections,
+      h("li", { className: `is-add${aside === "sections" ? " is-now" : ""}` }, h("button", { type: "button", className: "go", "data-go": "sections", "aria-pressed": String(aside === "sections"), onclick: () => show("sections") }, icon("add"), h("span", {}, "セクションを追加"))),
       row("frame", "ページ枠", "head", { off: plan.body < 0, on: base && on("frame", "ページ枠", plan.body >= 0) }), plan.body >= 0 && inside(plan.body)),
     group("本文のスタイル", ...([0, 1, 2] as const).map((i) => row(`h${i + 1}`, `見出し${i + 1}`, "text")), row("body", "本文", "text"), row("table", "表", "grid")),
     ...(!hasOriginal(plan) ? [] : [group("元の様式", ...form.sheets.map((s, i) => row(`sheet:${i}`, s.name, "page", { note: i === plan.cover ? "表紙" : i === plan.body ? "ページ枠" : undefined })))]),
@@ -1353,4 +1419,13 @@ new MutationObserver(() => drawRulers()).observe(document.documentElement, { att
 // スマホで文字を打つ間は、キーボードに隠れない高さに縮める
 visualViewport?.addEventListener("resize", () => $("work").style.setProperty("--high", `${visualViewport!.height}px`));
 const given = takeHandoff();
-if (given) void receive(given); else drawHome();
+if (given) void receive(given); else { drawHome(); void prototype(); }
+/** 試作だけのもの。見本の仕様書を、すぐに開く */
+async function prototype(): Promise<void> {
+  ({ form, plan } = await scratch(starts_[0]!, side));
+  source = "試作の見本です";
+  start({ manual: {}, own: sampleText, doc: true });
+  if (!narrow.matches) setView("canvas");
+  const ready = (go: () => void): void => { if (shown) go(); else setTimeout(() => ready(go), 60); };
+  ready(() => setTimeout(() => { choose(narrow.matches ? undefined : "section:screen"); const b = boxOf("section:screen"); if (b) desk.show(b, "fit", false); }, 200));
+}

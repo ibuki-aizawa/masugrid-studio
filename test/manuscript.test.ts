@@ -55,7 +55,7 @@ test("文書情報がない原稿にも足せて、壊れた文書情報には�
   assert.equal(front("---\na: [\n---\n本文"), undefined);
   assert.equal(titleOf("# 最初の題\n\n## 章\n"), "最初の題");
   assert.equal(titleOf("# 章\n\n本文"), "");
-  assert.equal(titleOf(starter(["author"], ["version", "date"], "2027/01/01")), "新しい仕様書");
+  assert.equal(titleOf(starter(["author"], [{ label: "版", field: "version" }, { label: "日付", field: "date" }], "2027/01/01")), "新しい仕様書");
 });
 test("Excel からコピーした範囲を表にする", () => {
   assert.equal(fromTsv("項目\t型\r\n会議室\t\"選択\n必須\"\r\na|b\t\r\n"), "| 項目   | 型               |\n| ------ | ---------------- |\n| 会議室 | 選択<br>必須     |\n| a\\|b   |                  |".replace(/型 {15}/, "型" + " ".repeat(14)).replace(/-{16}/, "-".repeat(12)).replace("必須     ", "必須 ").replace(/型 +\|/, "型           |").replace(/\| {18}\|/, "|              |"));

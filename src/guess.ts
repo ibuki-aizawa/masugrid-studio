@@ -1,5 +1,6 @@
 // 様式のどのシートが表紙でどこがページ枠か、どのセルに何を差し込むかを、最初に見当を付ける。
 // 当たらないこともあるので、結果はすべて画面から直せる形(Plan)にする。
+import type { SectionLook } from "./sections.ts";
 import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range } from "./read.ts";
 import { keyOf, normalize, used } from "./keys.ts";
 import type { Part } from "./parts.ts";
@@ -21,6 +22,8 @@ export interface Plan {
   /** サンプル原稿に入れる値。様式に書かれていた文字を使う */
   samples: Record<string, string>;
   look: Look;
+  /** 名前付きセクションの見た目。なければ、もとにしたテーマのまま */
+  sections?: Record<string, SectionLook>;
   /** 画面で足したパーツと、様式から動かしたパーツ。あとのものほど上に重なる */
   parts: Part[];
   /** 消したか、パーツにして動かした、様式のセルや図形の itemId */

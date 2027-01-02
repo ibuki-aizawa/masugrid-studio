@@ -1,6 +1,7 @@
 // 原稿の欄。素の textarea の下に、同じ文字を色分けして重ねる。上にツールと文書情報、下に表の操作と注意を置く。
 import { labelOf } from "../src/keys.ts";
 import { editTable, enter, front, fromTsv, inBody, insert, kinds, prefix, setFront, setTitle, tableAt, titleOf, type Edit, type Kind, type TableStep } from "../src/manuscript.ts";
+import { isTag, places, revisionsOf, setRevisions } from "../src/sections.ts";
 import { h, icon, type Icon } from "./dom.ts";
 
 export interface Info {
@@ -19,6 +20,7 @@ export interface On {
   pickImages(): void;
   openFile(): void;
   openAssets(): void;
+  openSections(): void;
   info(): Info;
 }
 export interface Note { text: string; line?: number; act?: [string, () => void] }
@@ -60,18 +62,20 @@ export function writer(root: HTMLElement, on: On): Writer {
   const bar = h("div", { className: "md-bar", role: "toolbar", "aria-label": "原稿のツール" }), form = h("div", { className: "md-info", id: "md-info", hidden: true }), foot = h("div", { className: "md-foot" });
   root.replaceChildren(bar, form, scroll, foot);
 
-  let lines: string[] = [], kind: Kind[] = [], line = -1, composing = false, list: Note[] = [];
+  let lines: string[] = [], kind: Kind[] = [], band: string[] = [], line = -1, composing = false, list: Note[] = [];
   // ---- 色分け。変わった行だけを描き直す
   function draw(): void {
-    const next = area.value.split("\n"), how = kinds(next);
+    const next = area.value.split("\n"), how = kinds(next), wrap = next.map(() => "");
+    for (const p of places(area.value)) for (let i = p.from; i <= p.to; i++) wrap[i] = `in-section${i === p.from ? " is-first" : i === p.to ? " is-end" : ""}`;
+    next.forEach((l, i) => { if (how[i] !== "code" && isTag(l)) wrap[i] += " is-tag"; });
     let a = 0, b = 0;
-    while (a < next.length && a < lines.length && next[a] === lines[a] && how[a] === kind[a]) a++;
-    while (b < next.length - a && b < lines.length - a && next[next.length - 1 - b] === lines[lines.length - 1 - b] && how[how.length - 1 - b] === kind[kind.length - 1 - b]) b++;
+    while (a < next.length && a < lines.length && next[a] === lines[a] && how[a] === kind[a] && wrap[a] === band[a]) a++;
+    while (b < next.length - a && b < lines.length - a && next[next.length - 1 - b] === lines[lines.length - 1 - b] && how[how.length - 1 - b] === kind[kind.length - 1 - b] && wrap[wrap.length - 1 - b] === band[band.length - 1 - b]) b++;
     for (let i = lines.length - b - 1; i >= a; i--) back.children[i]!.remove();
     const fresh = document.createDocumentFragment();
-    for (let i = a; i < next.length - b; i++) fresh.append(h("div", { className: how[i] ? `is-${how[i]}` : "" }, ...paint(next[i]!, how[i]!)));
+    for (let i = a; i < next.length - b; i++) fresh.append(h("div", { className: [how[i] && `is-${how[i]}`, wrap[i]].filter(Boolean).join(" ") }, ...paint(next[i]!, how[i]!)));
     back.insertBefore(fresh, back.children[a] ?? null);
-    lines = next; kind = how;
+    lines = next; kind = how; band = wrap;
   }
   const lineAt = (pos: number) => { let n = 0; for (let i = area.value.indexOf("\n"); i >= 0 && i < pos; i = area.value.indexOf("\n", i + 1)) n++; return n; };
   const startOf = (n: number) => lines.slice(0, n).reduce((a, l) => a + l.length + 1, 0);
@@ -110,7 +114,7 @@ export function writer(root: HTMLElement, on: On): Writer {
   const assets = h("button", { type: "button", className: "md-open", "aria-pressed": "false", title: "原稿の画像を、一覧で確認する", onclick: () => on.openAssets() }, "アセット");
   bar.append(info, h("span", { className: "md-tools" },
     tool("見出し（押すたびに深くなります）", "H", mark("heading")), tool("太字（Ctrl か ⌘ と B）", "B", wrap), tool("箇条書き", "list", mark("bullet")), tool("番号付きリスト", "1.", mark("number")),
-    tool("表を追加", "grid", () => add(TABLE)), tool("Mermaid の図を追加", "flow", () => add(DIAGRAM)), tool("画像を追加", "image", () => on.pickImages()), undo, redo),
+    tool("表を追加", "grid", () => add(TABLE)), tool("Mermaid の図を追加", "flow", () => add(DIAGRAM)), tool("画像を追加", "image", () => on.pickImages()), tool("セクションを追加", "page", () => on.openSections()), undo, redo),
     assets, h("button", { type: "button", className: "md-open md-file", onclick: () => on.openFile() }, ".md を開く"));
 
   // ---- 下の欄。表の中では表の操作、ほかでは注意と文字数
@@ -134,7 +138,7 @@ export function writer(root: HTMLElement, on: On): Writer {
     const { keys, columns } = on.info(), said = front(area.value);
     if (!said) { shape = ""; form.replaceChildren(h("p", { className: "hint" }, "原稿の先頭の文書情報（--- で囲んだ所）を読み取れません。書き方を確認してください")); return; }
     const all = [...new Set(["title", ...keys, ...Object.keys(said.fields).filter((k) => /^[\w.-]+$/.test(k))])].filter((k) => k !== "sheet" && k !== "theme");
-    const rows = said.revisions, value = (k: string) => (k === "title" ? titleOf(area.value) : said.fields[k] ?? "");
+    const rows = revisionsOf(area.value, columns), value = (k: string) => (k === "title" ? titleOf(area.value) : said.fields[k] ?? "");
     const next = JSON.stringify([all, columns, rows.length]);
     if (next === shape) { // 欄の並びが同じなら、値だけを入れ替える。書いている途中の欄には触れない
       for (const el of form.querySelectorAll<HTMLInputElement>("[data-key]")) { const [k, i] = el.dataset.key!.split("/") as [string, string?], v = i === undefined ? value(k) : rows[Number(i)]?.[k] ?? ""; if (el !== document.activeElement && el.value !== v) el.value = v; }
@@ -142,7 +146,7 @@ export function writer(root: HTMLElement, on: On): Writer {
     }
     shape = next;
     const change = (text: string, alone = false) => { area.value = text; draw(); line = lineAt(area.selectionStart); on.input(text, alone); };
-    const revise = (edit: (list: Record<string, string>[]) => void, alone = false) => { const list = structuredClone(front(area.value)?.revisions ?? []); edit(list); change(setFront(area.value, "revisions", list), alone); if (alone) drawInfo(); };
+    const revise = (edit: (list: Record<string, string>[]) => void, alone = false) => { const list = structuredClone(revisionsOf(area.value, columns)); edit(list); change(setRevisions(area.value, columns ?? [], list), alone); if (alone) drawInfo(); };
     form.replaceChildren(
       h("div", { className: "md-fields" }, all.map((k) => h("label", {}, h("span", {}, labelOf(k)), h("input", { "data-key": k, value: value(k), autocomplete: "off", oninput: (e: Event) => { const v = (e.target as HTMLInputElement).value; change(k === "title" ? setTitle(area.value, v) : setFront(area.value, k, v)); } })))),
       ...(columns || rows.length ? [h("div", { className: "md-history" }, h("h3", {}, "変更履歴"), !columns && h("p", { className: "hint" }, "いまのテーマでは、変更履歴のページを出力しません"),
