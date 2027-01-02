@@ -193,6 +193,6 @@ function dropFront(md: string, key: string): string {
   if (!front(md)?.revisions.length) return md;
   const m = /^---[ \t]*\r?\n([^]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(md);
   if (!m) return setFront(md, key, []);
-  const doc = parseDocument(m[1]!); doc.delete(key);
+  const doc = parseDocument(m[1]!, { schema: "failsafe" }); doc.delete(key);
   return `---\n${doc.toString({ lineWidth: 0 })}---\n${md.slice(m[0].length)}`;
 }

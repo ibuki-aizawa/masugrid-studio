@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chapters, decode, editTable, enter, front, fromTsv, inLink, insert, nameOf, outline, pictures, placed, prefix, renamePicture, setFront, setTitle, starter, tableAt, titleOf, valuesOf } from "../src/manuscript.ts";
+import { chapters, decode, editTable, enter, front, fromTsv, gather, inLink, insert, looseIn, nameOf, onVersion, outline, pictures, placed, prefix, renamePicture, setFront, setTitle, starter, tableAt, titleOf, valuesOf } from "../src/manuscript.ts";
+import { convert } from "../masugrid/src/index.ts";
 
 const MD = `---
 # 提出用
@@ -48,6 +49,35 @@ test("文書情報は、直した項目だけを書き換える", () => {
   assert.equal(front(setFront(MD, "version", "2.0"))!.fields.version, "2.0");
   assert.equal(setFront(MD, "title", "予約 設計書"), MD);
   assert.deepEqual(front(setFront(MD, "revisions", [{ version: "1.1", date: "2027/01/01" }]))!.revisions, [{ version: "1.1", date: "2027/01/01" }]);
+});
+test("決まった項目のほかの変数は、variables の中に読み書きする", () => {
+  const md = "---\ntitle: 甲 # 題\nproject: 外\nsystem: 外\nvariables:\n  # 番号\n  system: 中\n  version: 使わない\n---\n\n本文\n";
+  assert.deepEqual(front(md)!.fields, { title: "甲", project: "外", system: "中" });
+  assert.equal(setFront(md, "system", "新"), md.replace("system: 中", "system: 新"));
+  assert.equal(setFront(md, "project", "新"), md.replace("project: 外", "project: 新")); // ほかのツールのための項目かもしれないので、勝手に移さない
+  assert.equal(setFront("---\nno: 007 # 番号\nb: 0x1F\n---\n", "version", "1.0"), '---\nno: 007 # 番号\nb: 0x1F\nversion: "1.0"\n---\n'); // ほかの値の書き方は変えない
+  assert.equal(setFront(md, "company", "社"), md.replace("  version: 使わない\n", "  version: 使わない\n  company: 社\n"));
+  assert.equal(setFront("# 題\n", "company", "社"), "---\nvariables:\n  company: 社\n---\n\n# 題\n");
+  assert.equal(setFront("---\nvariables:\n---\n", "company", "社"), "---\nvariables:\n  company: 社\n---\n");
+  assert.equal(setFront("---\nctrf: a.json\n---\n", "ctrf", "b.json"), "---\nctrf: b.json\n---\n");
+  assert.match(starter(["author", "company"], [], "2027/01/01", { company: "社" }), /^---\ntitle: 新しい仕様書\nauthor: ""\nvariables:\n  company: 社\n---\n/);
+});
+test("変換の注意に出た変数を variables に移すと、注意が消えて、値は変わらない", async () => {
+  const md = "---\ntitle: 甲\nno: 007 # 番号\nタグ: x\ntags: [a]\nproject: 乙\n---\n\n# 章\n\n本文\n";
+  const warned = async (text: string) => { const list: string[] = []; await convert(text, { theme: { footer: { left: "{{no}} {{project}}" } }, onWarning: (m) => list.push(m) }); return list; };
+  const before = await warned(md);
+  assert.deepEqual(before.map(looseIn), [["no", "project"]]);
+  const next = gather(md, looseIn(before[0]!));
+  assert.equal(next, "---\ntitle: 甲\nタグ: x\ntags: [ a ]\nvariables:\n  no: 007 # 番号\n  project: 乙\n---\n\n# 章\n\n本文\n");
+  assert.deepEqual(await warned(next), []);
+});
+test("版が違うという注意を見分ける", async () => {
+  for (const v of ["99.1", "^1"]) {
+    const list: string[] = [];
+    await convert(`---\nmasugrid: "${v}"\n---\n\n# 章\n\n本文\n`, { versionMismatch: "warn", onWarning: (m) => list.push(m) });
+    assert.deepEqual(list.map(onVersion), [true]);
+  }
+  assert.equal(onVersion("3 行目: HTML は無視しました"), false);
 });
 test("文書情報がない原稿にも足せて、壊れた文書情報には触れない", () => {
   assert.equal(setFront("# 題\n", "title", "あ"), "---\ntitle: あ\n---\n\n# 題\n");

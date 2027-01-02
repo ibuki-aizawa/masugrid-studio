@@ -137,7 +137,7 @@ export function writer(root: HTMLElement, on: On): Writer {
     if (form.hidden) return;
     const { keys, columns } = on.info(), said = front(area.value);
     if (!said) { shape = ""; form.replaceChildren(h("p", { className: "hint" }, "原稿の先頭の文書情報（--- で囲んだ所）を読み取れません。書き方を確認してください")); return; }
-    const all = [...new Set(["title", ...keys, ...Object.keys(said.fields).filter((k) => /^[\w.-]+$/.test(k))])].filter((k) => k !== "sheet" && k !== "theme");
+    const all = [...new Set(["title", ...keys, ...Object.keys(said.fields).filter((k) => /^[\w.-]+$/.test(k))])].filter((k) => !["sheet", "theme", "masugrid", "variables"].includes(k));
     const rows = revisionsOf(area.value, columns), value = (k: string) => (k === "title" ? titleOf(area.value) : said.fields[k] ?? "");
     const next = JSON.stringify([all, columns, rows.length]);
     if (next === shape) { // 欄の並びが同じなら、値だけを入れ替える。書いている途中の欄には触れない

@@ -1,6 +1,7 @@
 // 原稿(Markdown)の読み書き。行の番号を保ったまま見出しと表を見つけ、先頭の文書情報と表を書き換える。
 import { historySection } from "./sections.ts";
-import { parse, parseDocument, stringify } from "yaml";
+import { isMap as isNode, isScalar, parse, parseDocument, stringify } from "yaml";
+import { FIELDS } from "../masugrid/src/parse.ts";
 
 /** 飾りの記号と空白を除いた文字。Excel のセルの文字と比べるときに使う */
 export const plain = (s: string) => s.normalize("NFKC").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[\s*_`~#\\]/g, "");
@@ -42,8 +43,24 @@ export function outline(md: string): Mark[] {
 /** 変更履歴の欄は、まだ文書情報に書き込む。その書き方が古いという注意は、使う人には直せないので見せない */
 export const byStudio = (warning: string): boolean => warning.startsWith("front matter の revisions は非推奨");
 
+/** 原稿に書かれた Masugrid の版が、ここで使っている版と違うという注意。エクスポートする前にも見せる */
+export const onVersion = (warning: string): boolean => /^この原稿は Masugrid \S+ 向けです|^front matter の masugrid を/.test(warning);
+/** variables の外に書いた変数への注意から、その変数の名前を取り出す */
+export const looseIn = (warning: string): string[] => /^front matter の直下に書いた (.+) を差し込みに使うのは非推奨/.exec(warning)?.[1]!.split("、") ?? [];
+
+/** Masugrid が決めている項目。ほかの変数は variables の中に書く */
+const OWN = new Set([...FIELDS, "theme", "masugrid", "ctrf", "revisions", "approval", "variables"]);
+/** 値の並びを、front matter に書く形にする */
+export function nest(values: Record<string, unknown>): Record<string, unknown> {
+  const all = Object.entries(values), rest = all.filter(([k]) => !OWN.has(k));
+  return { ...Object.fromEntries(all.filter(([k]) => OWN.has(k))), ...(rest.length && { variables: Object.fromEntries(rest) }) };
+}
+
 const FRONT = /^---[ \t]*\r?\n(?:([^]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+/** fields は変換で差し込まれる値。決まった項目と、variables の中と外の変数 */
 export interface Front { fields: Record<string, string>; revisions: Record<string, string>[] }
+/** 書き換えない値は、0042 のような書き方も元のまま残す */
+const KEEP = { schema: "failsafe" } as const;
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"));
 
@@ -55,16 +72,29 @@ export function front(md: string): Front | undefined {
   try { v = parse(m[1] ?? "", { schema: "failsafe" }); } catch { return undefined; }
   if (v === null || v === undefined || v === "") return { fields: {}, revisions: [] };
   if (!isMap(v)) return undefined;
-  return { fields: strings(v), revisions: Array.isArray(v.revisions) ? v.revisions.filter(isMap).map(strings) : [] };
+  const own = isMap(v.variables) ? strings(v.variables) : {};
+  return { fields: { ...strings(v), ...Object.fromEntries(Object.entries(own).filter(([k]) => !FIELDS.has(k))) }, revisions: Array.isArray(v.revisions) ? v.revisions.filter(isMap).map(strings) : [] };
 }
-/** 1つの項目だけを書き換える。ほかの項目の並びとコメントは残す。読めない文書情報には触れない */
+/** 1つの項目だけを書き換える。ほかの項目の並びとコメントは残す。読めない文書情報には触れない。新しい変数は variables の中に足す */
 export function setFront(md: string, key: string, value: string | Record<string, string>[]): string {
-  const m = FRONT.exec(md), doc = parseDocument(m?.[1] ?? "");
+  const m = FRONT.exec(md), doc = parseDocument(m?.[1] ?? "", KEEP);
   if (doc.errors.length || (doc.contents !== null && !isMap(doc.toJS()))) return md;
-  const at = doc.contents as unknown as { get?(k: string, keep: true): unknown } | null, old = at?.get?.(key, true) as { value?: unknown; source?: string } | undefined;
+  const inside = !OWN.has(key) && (doc.hasIn(["variables", key]) || !doc.has(key)), at = inside ? ["variables", key] : [key];
+  if (inside && !isNode(doc.get("variables"))) doc.set("variables", doc.createNode({}));
+  const old = doc.contents && doc.getIn(at, true) as { value?: unknown; source?: string } | undefined;
   if (typeof value === "string" && typeof old?.value !== "object" && (old?.source ?? "") === value && old) return md;
-  doc.set(key, value);
+  doc.setIn(at, isScalar(old) && typeof value === "string" ? value : doc.createNode(value));
+  const node = doc.getIn(at, true);
+  if (typeof value === "string" && isScalar(node) && (node.type ?? "PLAIN") === "PLAIN" && /^"/.test(stringify(value))) node.type = "QUOTE_DOUBLE"; // 1.0 のような値は、ほかのツールでも文字として読めるように囲む
   return `---\n${doc.toString({ lineWidth: 0 })}---\n${m ? md.slice(m[0].length) : `\n${md}`}`;
+}
+/** variables の外に書いた変数を、値の書き方を変えずに中へ移す */
+export function gather(md: string, keys: readonly string[]): string {
+  const m = FRONT.exec(md), doc = parseDocument(m?.[1] ?? "", KEEP);
+  if (!m || doc.errors.length || !isNode(doc.contents)) return md;
+  if (!isNode(doc.get("variables"))) doc.set("variables", doc.createNode({}));
+  for (const k of keys) { if (!doc.hasIn(["variables", k])) doc.setIn(["variables", k], doc.get(k, true)); doc.delete(k); }
+  return `---\n${doc.toString({ lineWidth: 0 })}---\n${md.slice(m[0].length)}`;
 }
 const HASH = /^( {0,3}#+\s+)(.+?)(\s*#*\s*)$/;
 /** 変換したときと同じ数え方の見出しと表。「# 文書名」の下に「## 章」が続く書き方では、# を章に数えず、title に入れる */
@@ -101,7 +131,7 @@ export function starter(keys: readonly string[], columns: readonly { label: stri
   const info: Record<string, unknown> = {};
   for (const k of new Set(["title", ...keys])) if (k !== "sheet") info[k] = first[k] ?? keep[k] ?? "";
   const log = columns.length ? `${historySection(columns, [Object.fromEntries(columns.map(({ field: c }) => [c, ({ version: "1.0", date: today, description: "新規作成", kind: "新規", author: keep.author ?? "" } as Record<string, string>)[c] ?? ""]))])}\n\n` : "";
-  return `---\n${stringify(info, { lineWidth: 0 })}---\n\n${log}# はじめに\n\n## 目的\n\nこの文書の目的を書きます。\n\n## 用語\n\n| 用語 | 意味 |\n| --- | --- |\n|  |  |\n\n# 機能\n\n## 機能の一覧\n\n- \n`;
+  return `---\n${stringify(nest(info), { lineWidth: 0 })}---\n\n${log}# はじめに\n\n## 目的\n\nこの文書の目的を書きます。\n\n## 用語\n\n| 用語 | 意味 |\n| --- | --- |\n|  |  |\n\n# 機能\n\n## 機能の一覧\n\n- \n`;
 }
 
 const PICTURE = /(!\[[^\]]*\]\(\s*<?)([^)>"]+?)(?=>?\s*(?:"[^"]*")?\s*\))/g;

@@ -32,7 +32,7 @@ export async function unpack({ text, name, theme, template, notes }: Handoff, be
   }
   // プレビューの題や日付も、原稿の先頭に書かれた値で見せる
   try {
-    const { theme: _, ...fields } = parseSpec(text).fields;
+    const { theme: _, masugrid: __, ...fields } = parseSpec(text).fields;
     for (const [k, v] of Object.entries(fields)) if (v?.trim()) plan.samples[k] = v;
   } catch { /* 原稿の書き間違いは、変換したときに画面に出る */ }
   return { form, plan, notes: [...notes] };

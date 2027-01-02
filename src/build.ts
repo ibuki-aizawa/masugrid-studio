@@ -1,6 +1,7 @@
 // 決めごと(Plan)と様式から、Masugrid のテーマ一式(theme.yaml と template.xlsx)を作る。
 import { modeOf, onCover, ownBands, type Bar } from "./bands.ts";
 import { historySection } from "./sections.ts";
+import { nest } from "./manuscript.ts";
 import { stringify } from "yaml";
 import { writeXlsx, type Border, type Cell, type Edge, type SheetData, type Style } from "../masugrid/src/xlsx.ts";
 import { givenOf, itemId, rowsIn, type Plan } from "./guess.ts";
@@ -348,7 +349,7 @@ function themeYaml(form: Form, plan: Plan, theme: Json): string {
   const keys = placeholders(form, plan);
   const head = [
     `Masugrid のテーマ。${TEMPLATE} と同じ場所に置いて使う。`,
-    ...(keys.length ? ["原稿の front matter に書く変数:", ...keys.map((k) => `  ${k}: ${labelOf(k)}`)] : []),
+    ...(keys.length ? ["原稿の front matter に書く変数:", ...stringify(nest(Object.fromEntries(keys.map((k) => [k, labelOf(k)]))), { lineWidth: 0 }).trimEnd().split("\n").map((l) => `  ${l}`)] : []),
   ].map((l) => `# ${l}\n`).join("");
   const { text, data, follows = [] } = plan.yaml ?? {}, h1 = (theme.headings as Json).h1 as Json;
   const own = text !== undefined && patch(text, follows.length ? merge(data!, { titles: Object.fromEntries(follows.map((k) => [k, h1[k]])) }) : data!, theme);
@@ -400,7 +401,7 @@ function sampleDocument(form: Form, plan: Plan): string {
     const columns = history.columns ?? fields.map((field, i) => ({ field, label: ["版", "日付", "担当", "改訂内容"][i]! }));
     log = `${historySection(columns, [row(0), row(1)])}\n\n`;
   }
-  return `---\n${stringify(front, { lineWidth: 0 })}---\n\n${log}${SAMPLE}`;
+  return `---\n${stringify(nest(front), { lineWidth: 0 })}---\n\n${log}${SAMPLE}`;
 }
 
 const SAMPLE = `# はじめに

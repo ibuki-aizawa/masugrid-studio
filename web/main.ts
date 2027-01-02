@@ -12,7 +12,7 @@ import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
 import { framed, freeSpot, leafOf, lift, partId, skipIds, snapper, clamp, type Box, type Laid, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
-import { byStudio, front, inLink, kinds, decode, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
+import { byStudio, front, gather, inLink, kinds, decode, looseIn, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
 import { documentIn, isTheme, openZip } from "../src/reopen.ts";
 import { frameParts, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { headingLook, rowAt, tableLook } from "../src/style.ts";
@@ -154,7 +154,7 @@ async function another(): Promise<void> {
 function start(at?: Pick<Draft, "manual" | "own" | "doc" | "before" | "images">, entry?: keep.Entry): void {
   clearTimeout(timer); count++; // 前のものを作り直している途中なら、捨てる
   charts.forget();
-  manual = at?.manual ?? {}; own = at?.own; doc = at?.doc === true; before = at?.before; post = {}; now = pick = tool = result = shown = undefined; error = "";
+  manual = at?.manual ?? {}; own = at?.own; doc = at?.doc === true; before = at?.before; post = {}; now = pick = tool = result = shown = undefined; error = ""; cautions = [];
   images = at?.images ?? {}; // 原稿で使っていない画像も残す。アセットの欄で、見て消せる
   comparing = false; aside = undefined; arrive = true; sheetOpen = undefined; onSide = "";
   const last_ = wish("view");
@@ -561,6 +561,7 @@ async function finished(): Promise<Result> {
   return result;
 }
 const charts = figures();
+let cautions: string[] = []; // 変換の注意。変換できなかったときも、止まる前に出た分が残る
 const QUICK = 150; // この時間(ms)で描ける図なら、描き終わりを待って一度に見せる
 /** 変換して見せる。図を描くのに時間がかかるときは、先にほかの部分を見せ、描き終わったらもう一度変換する */
 async function make(): Promise<void> {
@@ -575,13 +576,13 @@ async function make(): Promise<void> {
     await (figs && drawn);
     if (!live()) return;
     figs = undefined;
-    const from = performance.now();
+    const from = performance.now(), warnings: string[] = [];
     try {
       if (own !== undefined) tidyLooks(plan, own);
       const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0;
-      const warnings: string[] = [], text = own ?? kit.sample, box: { figs?: Taken } = {};
+      const text = own ?? kit.sample, box: { figs?: Taken } = {};
       const xlsx = await convert(text, {
-        theme: "theme.yaml", onWarning: (m) => { if (!byStudio(m)) warnings.push(m); },
+        theme: "theme.yaml", onWarning: (m) => { if (!byStudio(m)) warnings.push(m); }, versionMismatch: "warn", // ここでは版を選べない
         loadFile: async (path) => {
           if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
           if (path.endsWith(TEMPLATE)) return kit.template;
@@ -607,6 +608,7 @@ async function make(): Promise<void> {
       result = figs = undefined;
       error = e instanceof Error ? e.message : String(e);
     }
+    cautions = warnings;
     if (!figs?.waiting) built = at;
     if (own === undefined && result) pen.set(result.kit.sample);
     drawCanvas(); drawTree(); drawTrouble(); syncYaml(); pen.info(); pen.notes(notes());
@@ -633,7 +635,7 @@ const lineIn = (message: string) => { const n = /(\d+) 行目/.exec(message)?.[1
 function notes(): Note[] {
   const lines = text().split("\n");
   return [
-    ...(error ? [{ text: error, line: lineIn(error) }] : []), ...(result?.warnings ?? []).map((w) => ({ text: w, line: lineIn(w) })),
+    ...(error ? [{ text: error, line: lineIn(error) }] : []), ...cautions.map((w): Note => { const keys = looseIn(w); return { text: w, line: lineIn(w), ...(keys.length && { act: ["variables に移す", () => tidyFront(keys)] }) }; }),
     ...pictures(text()).filter((p) => !images[nameOf(p)]).map((p): Note => { const line = lines.findIndex((l) => l.includes(p)); return { text: `画像 ${nameOf(p)} を読み込んでいません`, ...(line >= 0 && { line }), act: ["画像を選ぶ", () => pickPictures((f) => void addImages(f, "fill"))] }; }),
     ...(result?.broken ?? []).map((w) => ({ text: w.split("\n")[0]!, line: lineIn(w) })),
   ];
@@ -1029,6 +1031,12 @@ function write(id: string): void {
   area.addEventListener("keydown", (e) => { if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || (only && !e.isComposing)))) { e.preventDefault(); e.stopPropagation(); done(); canvas.focus({ preventScroll: true }); } });
 }
 
+/** variables の外に書いた変数を、中に移す */
+function tidyFront(keys: string[]): void {
+  own = gather(text(), keys);
+  pen.set(own);
+  changed(true);
+}
 /** 原稿の文書情報を書き換える */
 function inform(key: string, value: string): void {
   own = key === "title" ? setTitle(text(), value) : setFront(text(), key, value);

@@ -7,7 +7,7 @@ import { guessLeft, hasOriginal, items, type Item, type Plan } from "../src/gues
 import { exampleOf, labelOf, used } from "../src/keys.ts";
 import { areaOf, clamp, lift, partId, type ImagePart, type Part } from "../src/parts.ts";
 import { gridStep, type Form, type FormSheet } from "../src/read.ts";
-import { nameOf, pictures } from "../src/manuscript.ts";
+import { nameOf, onVersion, pictures } from "../src/manuscript.ts";
 import { mainColor, recolor, type Orientation, type Start } from "../src/scratch.ts";
 import { designOf, DESIGNS, labelFor, looksOf, places, setDesign, writeToc, dropSection, type Design } from "../src/sections.ts";
 import { guessLook, type Column } from "../src/style.ts";
@@ -394,7 +394,8 @@ function output(d: Desk): HTMLElement[] {
   const files = h("div", { className: "files" },
     put("theme.yaml", "", two, () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", two, () => [TEMPLATE, kit!.template, XLSX]), put("sample.md", "", two, () => ["sample.md", sample(), "text/markdown"]));
   const zip = (main: boolean) => put("テーマをエクスポート（zip）", main ? "download" : "", two, () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sample()) }, { mtime: new Date() }), "application/zip"]);
-  const notes = (kit?.notes.length ?? 0) > 0 && part(h("h3", {}, "注意点"), h("ul", { className: "notes" }, kit!.notes.map((n) => h("li", {}, n))));
+  const cautions = [...(d.result?.warnings ?? []).filter(onVersion), ...(kit?.notes ?? [])];
+  const notes = cautions.length > 0 && part(h("h3", {}, "注意点"), h("ul", { className: "notes" }, cautions.map((n) => h("li", {}, n))));
   const post = [h("p", { className: "hint" }, "このテーマを、ギャラリーに投稿して公開できます。GitHub アカウントが必要です。"),
     h("div", { className: "row" }, h("button", { type: "button", className: "button", id: "post-open", disabled: !kit, "aria-haspopup": "dialog", onclick: () => openPost(form, plan, kit!, d.post) }, "ギャラリーに投稿"))];
   const usage = [h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。CLI では、次のように使います。"),

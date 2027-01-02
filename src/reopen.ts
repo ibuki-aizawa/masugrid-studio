@@ -10,6 +10,7 @@ import { build, isMap, TEMPLATE, type Json } from "./build.ts";
 import { fromFile, type Draft } from "./draft.ts";
 import { blocks, rowsIn, type Plan } from "./guess.ts";
 import { exampleOf, used } from "./keys.ts";
+import { front } from "./manuscript.ts";
 import { areaOf, partId, type Part, type StampPart, type TextPart } from "./parts.ts";
 import { cellText, readForm, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
 import { keepYaml } from "./yaml.ts";
@@ -96,10 +97,7 @@ const bodyAt = (s: FormSheet) => blocks(s).find((b) => b.text.trim() === "{{body
 
 /** サンプル原稿の front matter から、変数の値を取り出す */
 function samplesOf(text: string | undefined): Record<string, string> {
-  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text ?? "")?.[1];
-  let front: unknown;
-  try { front = head && parse(head, { schema: "failsafe" }); } catch { return {}; }
-  return isMap(front) ? Object.fromEntries(Object.entries(front).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && e[1] !== exampleOf(e[0]))) : {};
+  return Object.fromEntries(Object.entries(front(text ?? "")?.fields ?? {}).filter(([k, v]) => v !== "" && v !== exampleOf(k)));
 }
 
 /** 雛形の本文は3行しかないので、様式として読み直せるように行を足し、{{body}} を除く */
