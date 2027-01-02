@@ -119,3 +119,16 @@ test("違うところだけを書き込む", () => {
   assert.equal(patch("m: null\n", {}, { m: { a: 1 } }), "m:\n  a: 1\n");
   assert.equal(lineOf("a: 1\nb:\n  c:\n    d: 1\n", ["b", "c", "x"]), 2);
 });
+
+test("囲みの見た目と、左の列の見出しは、YAML に書いたまま残り、画面で直しても消えない", async () => {
+  const { form, plan } = await framed();
+  const text = `name: 名前\nextends: standard\nexcelTemplate: template.xlsx\ntable: { head: both }\n\n# 左の列を見出しにする\nblocks:\n  profile:\n    table: { head: left } # 画面の一覧\n\nsections:\n  glossary: {}\n`;
+  const { form: f, plan: p } = await ok(form, plan, text), first = build(f, p).theme;
+  assert.ok(first.endsWith(text), first);
+  p.look.table.headFill = "FFF2CC";
+  const next = build(f, p).theme, again = await ok(f, p, next), data = readYaml(next) as { table: Json; blocks: Json };
+  assert.ok(next.includes("# 左の列を見出しにする\nblocks:\n  profile:\n    table: { head: left } # 画面の一覧\n"), next);
+  assert.deepEqual(data.table, { head: "both", headFill: "FFF2CC" });
+  assert.equal(build(again.form, again.plan).theme, next);
+  assert.deepEqual((await wrong(form, plan, text.replace("left }", "right }"))).map((x) => x.line), [8]);
+});
