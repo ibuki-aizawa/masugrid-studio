@@ -34,7 +34,7 @@ export function assets(d: Desk): HTMLElement[] {
   if (asking !== undefined && !d.images[asking]) asking = undefined;
 
   const again = (hold: string) => { d.changedView(); document.querySelector<HTMLElement>(`#side [data-hold="${CSS.escape(hold)}"]`)?.focus({ preventScroll: true }); };
-  const act = (what: string, name: string, go: () => void, className = "", title?: string) => h("button", { type: "button", title, className: `button ${className}`, "data-hold": `${what}/${name}`, "aria-label": `${name} を${what}`, onclick: go }, what);
+  const act = (what: string, name: string, go: () => void, className = "", title?: string) => h("button", { type: "button", title, className: `button ${className}`, "data-hold": `${what}/${name}`, "aria-label": `${name}${what === "キャンセル" ? " の削除を" : what.includes("を") ? " の" : " を"}${what}`, onclick: go }, what);
   const where = (name: string, lines: number[]) => h("button", { type: "button", className: "link", "data-hold": `use/${name}`, title: "原稿の、使っている場所を表示", onclick: () => {
     const at = jumped?.name === name ? (jumped.at + 1) % lines.length : 0;
     jumped = { name, at };
