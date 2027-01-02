@@ -134,9 +134,9 @@ export async function readImage(file: File): Promise<Pick<ImagePart, "data" | "e
     bitmap.src = url;
     await bitmap.decode();
     const [width, height] = [bitmap.naturalWidth || 300, bitmap.naturalHeight || 150];
-    const ext = ({ "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif" } as Record<string, ImagePart["ext"]>)[file.type];
+    const ext = ({ "image/png": "png", "image/jpeg": "jpeg" } as Record<string, ImagePart["ext"]>)[file.type];
     if (ext && file.size < 3_000_000) return { data: new Uint8Array(await file.arrayBuffer()), ext, width, height };
-    // SVG や WebP は、そのままでは古い Excel で開けないので PNG にする
+    // SVG や WebP は、そのままでは古い Excel で開けないので PNG にする。GIF も、ギャラリーが受け付けないので同じにする
     const k = Math.min(1600 / Math.max(width, height), file.type === "image/svg+xml" ? 8 : 1);
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(width * k), height: Math.round(height * k) });
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);

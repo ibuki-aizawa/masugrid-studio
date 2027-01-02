@@ -1,6 +1,6 @@
 // エクスポートしたテーマの zip(theme.yaml、template.xlsx、sample.md)を、続きを直せる形に戻す。
 // 新規作成したテーマは、雛形のセルからパーツを組み立て直す。同じ雛形にならなければ、様式をインポートしたときと同じ形で開く。
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { parse } from "yaml";
 import { SpecError } from "../masugrid/src/index.ts";
 import { coerce, resolveTheme } from "../masugrid/src/theme.ts";
@@ -14,7 +14,7 @@ import { front } from "./manuscript.ts";
 import { areaOf, partId, type Part, type StampPart, type TextPart } from "./parts.ts";
 import { cellText, readForm, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
 import { keepYaml } from "./yaml.ts";
-import { blankForm, lookOf, mainColor, recolor, scratch, type Orientation, type Start } from "./scratch.ts";
+import { blankForm, lookOf, mainColor, recolor, scratch, turn, type Orientation, type Start } from "./scratch.ts";
 
 const CELL = 20;
 const inTheme = (name: string) => /^(?:[^/]+\/)?theme\.yaml$/.test(name) && !name.startsWith("__MACOSX/");
@@ -28,6 +28,15 @@ export function isTheme(data: Uint8Array): boolean {
   const names: string[] = [];
   try { unzipSync(data, { filter: (f) => { names.push(f.name); return false; } }); } catch { throw new SpecError("zip を読み込めません"); }
   return names.some(inTheme) && !names.some((n) => /^(?:[^/]+\/)?draft\.json$/.test(n));
+}
+
+/** ギャラリーなどのテーマを出発点にする。雛形があれば、表紙と枠も引き継ぐ。side は用紙の向きで、省くとテーマのまま */
+export async function startFrom(start: Start, begins: Start[], side?: Orientation): Promise<{ form: Form; plan: Plan }> {
+  if (!start.template) return scratch(start, side);
+  let { form, plan } = await fromTheme(zipSync({ "theme.yaml": strToU8(start.yaml!), [TEMPLATE]: start.template }), begins);
+  plan.name = `${start.name} をもとにしたテーマ`;
+  if (side && plan.base && form.sheets[0]!.orientation !== side) form = turn(form, plan, side);
+  return { form, plan };
 }
 
 export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draft> {

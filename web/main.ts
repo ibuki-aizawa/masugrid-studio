@@ -13,7 +13,7 @@ import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
 import { framed, freeSpot, leafOf, lift, partId, skipIds, snapper, clamp, type Box, type Laid, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
 import { byStudio, front, gather, inLink, kinds, decode, looseIn, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
-import { documentIn, isTheme, openZip } from "../src/reopen.ts";
+import { documentIn, isTheme, openZip, startFrom } from "../src/reopen.ts";
 import { frameParts, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { headingLook, rowAt, tableLook } from "../src/style.ts";
 import { board, rulers, type Grid } from "./canvas.ts";
@@ -99,7 +99,7 @@ async function looks(side: Orientation, note: boolean, go: (s: Start, made: { fo
   const all = [...starts_, ...await gallery()];
   return (await Promise.all(all.map(async (s) => {
     try {
-      const made = await scratch(s, side), view = compose(made.form, made.plan, 0);
+      const made = await startFrom(s, starts_, side), view = compose(made.form, made.plan, Math.max(0, made.plan.cover));
       view.el.classList.remove("sheet-grid");
       const thumb = h("span", { className: "thumb", "aria-hidden": "true" }, view.el);
       thumb.style.aspectRatio = `${view.width} / ${view.height}`;

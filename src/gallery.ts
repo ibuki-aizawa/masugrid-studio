@@ -1,8 +1,9 @@
-// ギャラリーへの投稿の形。ギャラリーは YAML だけを受け付けるので、雛形(template.xlsx)に入っている表紙と枠は送れない。
-// 送れる形の YAML を作り、載らないものと、公開される文字を、進む前に見せられるようにする。
+// ギャラリーへの投稿の形。新規作成したテーマで、YAML だけでは表紙や枠が変わってしまうものは、雛形(template.xlsx)も送る。
+// インポートした様式はお客様のものかもしれないので、雛形は送らず、YAML だけにする。
+// 載らないものと、公開される文字を、進む前に見せられるようにする。
 import { Document, isScalar, visit } from "yaml";
 import { builtinThemes, type Theme } from "../masugrid/src/theme.ts";
-import { isMap, merge, type Json } from "./build.ts";
+import { isMap, merge, type Json, type Kit } from "./build.ts";
 import type { Plan } from "./guess.ts";
 import { labelOf, used } from "./keys.ts";
 import type { Part } from "./parts.ts";
@@ -14,12 +15,16 @@ const MAX_NAME = 20; // ギャラリーの決まり(masugrid-themes の src/chec
 
 export interface Entry {
   yaml: string;
+  /** YAML と一緒に送る、表紙と枠の入った雛形 */
+  template?: Uint8Array;
   /** ギャラリーには載らないもの、形が変わるもの */
   left: string[];
   /** 使う人に要るもの */
   needs: string[];
   /** 名前のほかに公開される、自分で決めた文字 */
   words: [string, string][];
+  /** 雛形に入っている画像の数 */
+  images: number;
 }
 
 /** ギャラリーの一覧に出せない名前なら、その理由 */
@@ -31,10 +36,19 @@ export function nameProblem(name: string): string | undefined {
   return undefined;
 }
 
-/** 投稿のページへ YAML を渡す住所。# より後ろはサーバーへ送られない */
-export const submitUrl = (yaml: string): string => `${GALLERY}submit.html#theme=${encodeURIComponent(yaml)}`;
+const MAX_URL = 900_000; // Firefox が開ける住所は、約100万文字まで
+/** 投稿のページへテーマを渡す住所。# より後ろはサーバーへ送られない。長すぎてブラウザーが開けないときは undefined */
+export function submitUrl(yaml: string, template?: Uint8Array): string | undefined {
+  let url = `${GALLERY}submit.html#theme=${encodeURIComponent(yaml)}`;
+  if (!template) return url;
+  if (template.length * (4 / 3) + url.length > MAX_URL) return undefined;
+  let binary = "";
+  for (const b of template) binary += String.fromCharCode(b);
+  url += `&template=${btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+  return url;
+}
 
-export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): Entry {
+export function galleryEntry(form: Form, plan: Plan, { data, template }: Pick<Kit, "data" | "template">, name: string): Entry {
   const left: string[] = [], needs: string[] = [];
   const { extends: parent, excelTemplate: _, ...own } = data;
   const base = merge(builtinThemes.standard as Json, builtinThemes[String(parent)] as Json);
@@ -69,7 +83,8 @@ export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): 
 
   const diff = differ(theme, base);
   if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、CLI で使う人には、npm の 0.3.0 以上が要ります。");
-  return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff) };
+  if (plan.base && left.length) return { yaml: write({ ...data, name: name.trim() }), template, left: [], needs, words: [...wordsOf(diff, false), ...drawn(form, plan)], images: plan.parts.filter((p) => p.kind === "image").length };
+  return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff), images: 0 };
 }
 
 /** 表紙の組み方。題と副題の文字、押印欄の見出しは、画面で決めたものを写す */
@@ -87,7 +102,7 @@ function coverOf(plan: Plan, base: Json): Json {
 
 const LAYOUTS: Record<Theme["cover"]["layout"], string> = { center: "題名を中央に置いた形", band: "色の帯の形", side: "左の柱の形", plain: "余白の形", formal: "二重線の枠の形" };
 const short = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 20 ? `${t.slice(0, 20)}…` : t; };
-const words = (text: string) => short(text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k: string) => labelOf(k)));
+const words = (text: string, cut = true) => { const t = text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k: string) => labelOf(k)); return cut ? short(t) : t.replace(/\s+/g, " ").trim(); };
 
 /** いまの表紙を、ギャラリーで付く決まった形の表紙と比べ、なくなるものを挙げる */
 function lostCover(form: Form, plan: Plan, theme: Theme): string[] {
@@ -129,14 +144,31 @@ function differ(theme: Json, base: Json): Json {
   return out;
 }
 
-/** 名前のほかに YAML に残る、自分で決めた文字 */
-function wordsOf(diff: Json): [string, string][] {
+/** 雛形の表紙と枠に書いた、自分で決めた文字。変数だけのものは除く */
+function drawn(form: Form, plan: Plan): [string, string][] {
+  const out: [string, string][] = [];
+  for (const p of plan.parts) {
+    const at = p.sheet === plan.cover ? "表紙" : p.sheet === plan.body ? "ヘッダーフッターの枠" : `「${form.sheets[p.sheet]?.name}」の枠`;
+    const all = p.kind === "text" ? [p.label?.text, p.text] : p.kind === "stamps" ? p.names : [p.alt];
+    for (const t of all) if (t?.replace(/\{\{[^}]*\}\}/g, "").trim()) out.push([at, words(t, false)]);
+  }
+  return out;
+}
+
+/** 名前のほかに YAML に残る、自分で決めた文字。押印欄は、雛形を送るときは雛形のほうで挙げる */
+function wordsOf(diff: Json, stamps = true): [string, string][] {
   const out: [string, string][] = [], add = (label: string, v: unknown) => { if (typeof v === "string" && v.trim()) out.push([label, v.trim()]); };
-  const { labels, header, footer, revisions, cover } = diff as { labels?: Json; header?: Json; footer?: Json; revisions?: { columns?: Columns | null }; cover?: { approval?: string[] } };
+  const { labels, header, footer, revisions, cover, sections } = diff as { labels?: Json; header?: Json; footer?: Json; revisions?: { columns?: Columns | null }; cover?: Json & { approval?: string[] }; sections?: Record<string, Json> };
   add("変更履歴のシート名", labels?.revisions); add("目次のシート名", labels?.toc);
-  for (const [bar, name] of [[header, "ヘッダー"], [footer, "フッター"]] as const) for (const v of Object.values(bar ?? {})) add(name, v);
+  const bars = (of: Json, at = "") => { for (const [bar, name] of [[of.header, "ヘッダー"], [of.footer, "フッター"]] as const) if (isMap(bar)) for (const v of Object.values(bar)) add(at + name, v); };
+  bars({ header, footer });
+  if (cover) bars(cover, "表紙の");
+  for (const [name, s] of Object.entries(sections ?? {})) {
+    add("セクションの名前", name); add(`「${name}」のタイトル`, s.title); bars(s, `「${name}」の`);
+    if (Array.isArray(s.columns)) add(`「${name}」の表の列`, (s.columns as { label: string }[]).map((c) => c.label).join("、"));
+  }
   add("変更履歴の列", revisions?.columns?.map((c) => c.label).join("、"));
-  add("押印欄", cover?.approval?.join("、"));
+  if (stamps) add("押印欄", cover?.approval?.join("、"));
   return out;
 }
 

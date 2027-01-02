@@ -9,7 +9,8 @@ import type { HeadingLook, Look } from "./style.ts";
 
 export type Json = Record<string, unknown>;
 /** 選べる出発点。yaml は themes/ のファイルの中身。なければ Masugrid の組み込みのテーマ */
-export interface Start { id: string; name: string; note: string; yaml?: string; builtin?: "standard" | "mono" }
+/** template は、ギャラリーのテーマに付いている雛形。表紙と枠が入っている */
+export interface Start { id: string; name: string; note: string; yaml?: string; template?: Uint8Array; builtin?: "standard" | "mono" }
 export const STARTS: Start[] = [
   { id: "corporate-blue", name: "Corporate Blue", note: "紺の帯の表紙" },
   { id: "modern", name: "Modern", note: "藍と青緑の2色" },
