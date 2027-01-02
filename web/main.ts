@@ -16,8 +16,8 @@ import { byStudio, front, gather, inLink, kinds, decode, looseIn, nameOf, pictur
 import { documentIn, isTheme, openZip, startFrom } from "../src/reopen.ts";
 import { frameParts, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { headingLook, rowAt, tableLook } from "../src/style.ts";
-import { board, rulers, type Grid } from "./canvas.ts";
-import { compose, partName, type Composed } from "./compose.ts";
+import { letters, board, rulers, type Grid } from "./canvas.ts";
+import { compose, lineName, partName, type Composed } from "./compose.ts";
 import { h, icon, seg, toggle, type Icon } from "./dom.ts";
 import { onPage, paper } from "./draw.ts";
 import { dragging, nudged, overlay } from "./editor.ts";
@@ -992,7 +992,7 @@ function drawRulers(): void {
     const c = (box && cards.find((c) => box.x >= c.box.x - 1 && box.x <= c.box.x + c.box.width && box.y >= c.box.y - 1 && box.y <= c.box.y + c.box.height)) ?? [...cards].sort((a, b) => far(a) - far(b))[0];
     const grid: Grid | undefined = c && { x: c.box.x, y: c.box.y, xs: starts(c.sheet.colPx), ys: starts(c.sheet.rowPx) };
     const exact = moving || (now !== undefined && !cards.some((c) => c.pick === now && !isZone(now)));
-    rulers($("ruler-x") as HTMLCanvasElement, $("ruler-y") as HTMLCanvasElement, cam, grid, exact ? box : undefined);
+    rulers($("ruler-x") as HTMLCanvasElement, $("ruler-y") as HTMLCanvasElement, cam, grid, exact && box && grid ? { ...box, x: box.x - grid.x, y: box.y - grid.y } : undefined);
   });
 }
 
@@ -1576,22 +1576,46 @@ function endPick(): void { if (pick) comparing = compared; pick = undefined; }
 
 // 左の一覧
 
+/** 左の一覧で指している行のパーツを、キャンバスでも目立たせる */
+function hint(id?: string): void { for (const e of world.querySelectorAll<HTMLElement>(".spot")) e.classList.toggle("is-hint", e.dataset.id === id); }
+/** パーツの名前を、左の一覧の行の中で変える */
+function callPart(id: string): void {
+  const p = plan.parts.find((p) => p.id === id), go = $("tree").querySelector<HTMLElement>(`[data-go="${CSS.escape(id)}"]`);
+  if (!p || !go) return;
+  let over = false;
+  const end = (save: boolean) => { if (over) return; over = true; const v = input.value.trim(); input.remove(); if (save && v !== (p.name ?? partName(p))) { if (v) p.name = v; else delete p.name; changed(true); } drawTree(); $("tree").querySelector<HTMLElement>(`[data-go="${CSS.escape(id)}"]`)?.focus(); };
+  const input = h("input", { className: "call", value: partName(p), "aria-label": "パーツの名前", onkeydown: (e: KeyboardEvent) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }, onblur: () => end(true) });
+  go.replaceWith(input); input.focus(); input.select();
+}
 /** ヘッダーフッターの行が入っている、折り畳みの名前 */
 const foldOf = (id: string): string => (id === "frame" ? "default" : id === "bars:cover" ? "cover" : pickOf(id.slice(5)));
 function drawTree(): void {
+  if (document.activeElement?.classList.contains("call") && $("tree").contains(document.activeElement)) return; // 名前を変えている間は、作り直さない
   const tree = $("tree"), top = tree.scrollTop, open = new Set([...tree.querySelectorAll<HTMLElement>("details[open]")].map((d) => d.dataset.name)), held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tree [data-go]")?.dataset.go;
   const lost = result?.kit.lost ?? [], ons = new Set<Picked>(marked().length > 1 ? marked() : [now]);
-  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false; now?: boolean; go?: () => void } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", (over.now ?? (!aside && ons.has(id))) && "is-now"].filter(Boolean).join(" ") },
-    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": (over.now ?? (!aside && ons.has(id))) ? "true" : undefined, onclick: over.go ?? ((e: MouseEvent) => (isPart(id) && (e.shiftKey || e.metaKey || e.ctrlKey) ? toggleMark(id) : choose(id, true))) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
+  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false; now?: boolean; go?: () => void; name?: boolean } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", (over.now ?? (!aside && ons.has(id))) && "is-now"].filter(Boolean).join(" ") },
+    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": (over.now ?? (!aside && ons.has(id))) ? "true" : undefined, onpointerenter: isPart(id) && (() => hint(id)), onpointerleave: isPart(id) && (() => hint()), onclick: over.go ?? ((e: MouseEvent) => (over.name && e.detail === 2 ? callPart(id!) : isPart(id) && (e.shiftKey || e.metaKey || e.ctrlKey) ? toggleMark(id) : choose(id, true))) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
   const inside = (sheet: number): HTMLElement[] => {
     const list = (id: string, box: Box, el: HTMLElement) => ({ id, box, el });
     const spots = new Map(cards.find((c) => c.edit?.index === sheet)?.edit?.view.spots.map((s) => [s.id, s.box]) ?? []);
-    const own = plan.parts.filter((p) => p.sheet === sheet && !(p.kind === "text" && p.back)).map((p) => list(p.id, p, row(p.id, partName(p), p.kind === "image" ? "image" : p.kind === "stamps" ? "stamps" : !p.text.trim() ? "box" : used(p.text).length ? "key" : "text", { deep: true, note: lost.includes(p.id) ? "範囲外" : p.group ? "グループ" : undefined })));
+    const g = api.ground(sheet).sheet, xs = starts(g.colPx), ys = starts(g.rowPx), cell = (v: number, line: number[]) => Math.max(0, line.findLastIndex((n) => n <= v + 1));
+    /** 線のある所。キャンバスの列と行の番号で言う */
+    const where = (p: TextPart, name: string) => {
+      const x = letters(cell(!p.repeat && p.border.right && !p.border.left ? p.x + p.width - 2 : p.x, xs)), y = cell(!p.repeat && p.border.bottom && !p.border.top ? p.y + p.height - 2 : p.y, ys) + 1;
+      return p.repeat ? `${x}${y} から` : name === "横の線" ? `${y} 行` : name === "縦の線" ? `${x} 列` : `${x}${y}`;
+    };
+    const own = plan.parts.filter((p) => p.sheet === sheet && !(p.kind === "text" && p.back)).map((p) => {
+      const line = lineName(p), ic: Icon = line ? ({ 横の線: "line", 縦の線: "upright", 格子の線: "grid" } as Record<string, Icon>)[line] ?? "box" : p.kind === "image" ? "image" : p.kind === "stamps" ? "stamps" : !p.text.trim() ? "box" : used(p.text).length ? "key" : "text";
+      const note = lost.includes(p.id) ? "範囲外" : line && !p.name ? where(p as TextPart, line) : p.group ? "グループ" : undefined;
+      return { ...list(p.id, p, row(p.id, partName(p), ic, { deep: true, note, name: true })), line: Boolean(line) && !p.name };
+    });
+    const lines = own.filter((x) => x.line), folded = lines.length > 2 ? lines : [], shown = own.filter((x) => !folded.includes(x));
     const all = plan.base ? [] : items(form, plan, sheet), set = (i: Item) => plan.texts[i.id] !== undefined || used(i.text).length > 0;
     const it = (i: Item) => { const keys = used(plan.texts[i.id] ?? i.text).map(labelOf).join("・"); return list(i.id, spots.get(i.id) ?? { x: 0, y: 0, width: 0, height: 0 }, row(i.id, keys || (i.picture !== undefined ? "画像" : (plan.texts[i.id] ?? i.text).replace(/\s+/g, " ") || "空のセル"), i.picture !== undefined ? "image" : keys ? "key" : "text", { deep: true })); };
     const order = (l: ReturnType<typeof list>[]) => l.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x).map((x) => x.el);
     const rest = all.filter((i) => !set(i) && (i.text || i.picture !== undefined));
-    return [...order([...own, ...all.filter(set).map(it)]), ...(rest.length ? [h("li", { className: "is-deep" }, h("details", { "data-name": `rest${sheet}`, open: rest.some((i) => i.id === now) || undefined }, h("summary", {}, `固定のテキスト ${rest.length}`), h("ul", {}, order(rest.map(it)))))] : [])];
+    const fold = (key: string, name: string, l: ReturnType<typeof list>[]) => (l.length ? [h("li", { className: "is-deep" }, h("details", { "data-name": `${key}${sheet}`, open: l.some((i) => ons.has(i.id)) || undefined }, h("summary", {}, `${name} ${l.length}`), h("ul", {}, order(l))))] : []);
+    return [...order([...shown, ...all.filter(set).map(it)]), ...fold("lines", "線", folded), ...(rest.length ? [h("li", { className: "is-deep" }, h("details", { "data-name": `rest${sheet}`, open: rest.some((i) => i.id === now) || undefined }, h("summary", {}, `固定のテキスト ${rest.length}`), h("ul", {}, order(rest.map(it)))))] : [])];
   };
   const { history, toc } = plan.look, base = Boolean(plan.base);
   const spots = places(text()), looks = looksOf(plan), names = [...new Set([...spots.map((p) => p.name), ...Object.keys(looks)])].filter((n) => !isReserved(n) || (n !== "toc" && n !== "revisions" && spots.some((p) => p.name === n)));
@@ -1724,6 +1748,7 @@ addEventListener("keydown", (e) => {
   if (mod && key === "z") { e.preventDefault(); return e.shiftKey ? back(redo, undo) : back(undo, redo); }
   if (mod && key === "y") { e.preventDefault(); return back(redo, undo); }
   if (mod && key === "d" && isPart(now)) { e.preventDefault(); return copyMarked(); }
+  if (e.key === "F2" && isPart(now) && !narrow.matches) { e.preventDefault(); callPart(now); return; }
   if (mod && key === "g" && isPart(now)) { e.preventDefault(); if (e.shiftKey || marked().length > 1) group(!e.shiftKey); return; }
   if (mod && key === "a" && (t === document.body || t.closest("#canvas"))) {
     const sheet = sheetNow(), edit = cards.find((c) => c.edit?.index === sheet)?.edit, ids = edit ? within_(edit) : [];

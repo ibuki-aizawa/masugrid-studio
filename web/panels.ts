@@ -215,7 +215,7 @@ function whole(d: Desk): HTMLElement[] {
       h("div", { className: "row tight" }, button("原稿を編集", () => d.toText()), d.own !== undefined && button("元のサンプルに戻す", () => d.reset()))),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
-      ["テキストを編集", "ダブルクリック、Enter"], ["複数選択", "Shift を押しながらクリックかドラッグ、Ctrl か ⌘ と A"], ["グループ化、解除", "Ctrl か ⌘ と G、Shift も押すと解除"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
+      ["テキストを編集", "ダブルクリック、Enter"], ["複数選択", "Shift を押しながらクリックかドラッグ、Ctrl か ⌘ と A"], ["パーツの名前を変更", "左の一覧でダブルクリック、F2"], ["グループ化、解除", "Ctrl か ⌘ と G、Shift も押すと解除"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
     ] as const).flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))),
   ].filter((x) => x !== false && x !== undefined) as HTMLElement[];
 }

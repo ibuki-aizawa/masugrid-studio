@@ -1,7 +1,7 @@
 // 直している途中の表紙と枠を描く。Excel を作り直すのを待たずに、今のパーツをそのまま見せる。
 import { items, itemId, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
-import { copies, current, expand, frameOf, type Box, type Part, type TextPart } from "../src/parts.ts";
+import { copies, current, expand, type Box, type Part, type TextPart } from "../src/parts.ts";
 import { cellText, starts, sum, type Form, type FormSheet } from "../src/read.ts";
 import { h } from "./dom.ts";
 import { paper, shape } from "./draw.ts";
@@ -19,9 +19,16 @@ function url(data: Uint8Array, ext: string): string {
   return u;
 }
 
-export const partName = (p: Part): string => (p.kind === "text" && p.back ? "背景" : p.kind === "text" && p.paint ? "マス目ペイント" : p.kind === "text" && p.repeat ? `${p.repeat.serial ? `${p.text}〜${copies(p).at(-1)!.text}` : plainName({ ...p, repeat: undefined })} ×${copies(p).length}` : plainName(p));
+export const partName = (p: Part): string => p.name || (p.kind === "text" && p.back ? "背景" : p.kind === "text" && p.paint ? "マス目ペイント" : p.kind === "text" && p.repeat ? `${p.repeat.serial ? `${p.text}〜${copies(p).at(-1)!.text}` : plainName({ ...p, repeat: undefined })} ×${copies(p).length}` : plainName(p));
 const plainName = (p: Part): string => (p.kind === "image" ? p.alt || "画像" : p.kind === "stamps" ? `押印欄（${p.names.join("、")}）`
-  : p.text.trim() ? [...new Set([p.label?.text, used(p.text).length ? used(p.text).map(labelOf).join("・") : p.text.replace(/\s+/g, " ")])].filter(Boolean).join(": ") : p.fill ? "塗った四角" : ["box", "own"].includes(frameOf(p.border)) ? "四角の枠" : "線");
+  : p.text.trim() ? [...new Set([p.label?.text, used(p.text).length ? used(p.text).map(labelOf).join("・") : p.text.replace(/\s+/g, " ")])].filter(Boolean).join(": ") : p.fill ? "塗った四角" : lineName(p) ?? "四角の枠");
+/** 文字も塗りもない線。囲んでいる四角なら undefined */
+export function lineName(p: Part): string | undefined {
+  if (p.kind !== "text" || p.back || p.paint || p.text.trim() || p.label || p.fill) return undefined;
+  const { left, top, right, bottom } = p.border, across = top || bottom, down = left || right;
+  if (across && down) return p.repeat ? "格子の線" : [left, top, right, bottom].filter(Boolean).length === 2 ? "角の線" : undefined;
+  return across ? "横の線" : down ? "縦の線" : undefined;
+}
 
 export function compose(form: Form, plan: Plan, index: number): Composed {
   const s = current(form, plan, index)!, ready = fill(plan, s.name);

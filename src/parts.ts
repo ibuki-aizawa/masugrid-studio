@@ -10,6 +10,8 @@ interface Base extends Box {
   from?: string;
   /** 同じ値のパーツは、ひとまとまりで選んで動かす */
   group?: string;
+  /** 一覧に出す名前。付けていなければ、中身から決まる */
+  name?: string;
 }
 /** 文字、変数、文字のない四角や線 */
 export interface TextPart extends Base {
