@@ -92,7 +92,7 @@ export function tidyLooks(plan: Plan, md: string): void {
   for (const { name } of list) if (!isReserved(name)) looks[name] ??= structuredClone(presetOf(name)?.look ?? {});
   for (const [name, look] of Object.entries(looks)) {
     const mine = list.filter((p) => p.name === name), first = mine.find((p) => p.columns.length);
-    if (!mine.length) { if (!fixed?.[name] && same(look, presetOf(name)?.look ?? {})) delete looks[name]; continue; }
+    if (!mine.length) { if (!fixed?.[name] && !plan.bands?.[name] && same(look, presetOf(name)?.look ?? {})) delete looks[name]; continue; }
     if (!look.columns) continue;
     const known = new Set(mine.flatMap((p) => p.columns)), at = first?.columns ?? [];
     look.columns = look.columns.length === at.length ? look.columns.map((c, i) => (known.has(c.label) ? c : { ...c, label: at[i]! })) : look.columns.filter((c) => known.has(c.label));

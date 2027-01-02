@@ -89,7 +89,7 @@ export function setTitle(md: string, to: string): string {
   const next = lines.join("\n");
   return title && front(md)?.fields.title === undefined ? next : setFront(next, "title", to);
 }
-/** 表紙やページ枠に入る値。書かれていない変数は、変換したときと同じように空にする */
+/** 表紙や枠に入る値。書かれていない変数は、変換したときと同じように空にする */
 export const valuesOf = (md: string, keys: readonly string[]): Record<string, string> => {
   const said = front(md)?.fields ?? {};
   return { ...Object.fromEntries(keys.map((k) => [k, " "])), ...Object.fromEntries(Object.entries(said).filter(([, v]) => v.trim())), title: titleOf(md) || " " };

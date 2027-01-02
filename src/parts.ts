@@ -1,4 +1,4 @@
-// 表紙とページ枠に置くパーツ。位置と大きさは、シートの左上からの px で持ち、エクスポートするときにセルへ置き直す。
+// 表紙と枠に置くパーツ。位置と大きさは、シートの左上からの px で持ち、エクスポートするときにセルへ置き直す。
 import type { Border, Edge, Font, Line, Picture, Style } from "../masugrid/src/xlsx.ts";
 import type { Plan } from "./guess.ts";
 import { at, cellText, common, edges, gridStep, MARGINS, PAPERS, starts, sum, type Form, type FormSheet, type Range, type Shape } from "./read.ts";

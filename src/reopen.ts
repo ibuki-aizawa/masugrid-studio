@@ -5,9 +5,10 @@ import { parse } from "yaml";
 import { SpecError } from "../masugrid/src/index.ts";
 import { coerce, resolveTheme } from "../masugrid/src/theme.ts";
 import type { Border, Edge, Font } from "../masugrid/src/xlsx.ts";
+import { bandOf, type Band, type Bar } from "./bands.ts";
 import { build, isMap, TEMPLATE, type Json } from "./build.ts";
 import { fromFile, type Draft } from "./draft.ts";
-import { blocks, type Plan } from "./guess.ts";
+import { blocks, rowsIn, type Plan } from "./guess.ts";
 import { exampleOf, used } from "./keys.ts";
 import { areaOf, partId, type Part, type StampPart, type TextPart } from "./parts.ts";
 import { cellText, readForm, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
@@ -35,19 +36,22 @@ export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draf
   try { own = coerce(parse(strFromU8(zip[main]!), { schema: "failsafe" })) as Json; } catch { throw new SpecError("theme.yaml を読み込めません"); }
   if (!isMap(own)) throw new SpecError("theme.yaml を読み込めません");
   const dir = main.slice(0, -"theme.yaml".length), file = zip[dir + String(own.excelTemplate ?? TEMPLATE)];
-  if (!file) throw new SpecError(`表紙とページ枠の入った ${TEMPLATE} がありません`);
+  if (!file) throw new SpecError(`表紙と枠の入った ${TEMPLATE} がありません`);
   const theme = await resolveTheme(own, async () => { throw new SpecError("ほかのファイルを使うテーマは開けません"); });
 
   const book = readForm(file), look = lookOf(theme), name = theme.name.trim() || "新しいテーマ";
   const { name: _, excelTemplate: __, header: ___, footer: ____, revisions, ...rest } = own;
+  const bands = bandsIn(rest, own.cover, book);
   if (isMap(revisions)) Object.assign(look.history, { columns: theme.revisions.columns, rows: theme.revisions.rows });
   const plan = ((): Plan => {
     const cover = theme.sheets.cover ? book.sheets.findIndex((s) => s.name === theme.labels.cover) : -1;
-    const body = book.sheets.findIndex((s) => [...s.cells.values()].some((c) => cellText(c.value).trim() === "{{body}}"));
+    const body = book.sheets.findIndex((s) => [...s.cells.values()].some((c) => cellText(c.value).trim() === "{{body}}") && !Object.values(bands ?? {}).some((b) => b.sheet !== undefined && book.sheets[b.sheet] === s));
     if (body < 0) return { name, cover, body, frame: 0, left: 1, right: 1, texts: {}, samples: {}, look, parts: [], gone: [], area: {} };
     const s = book.sheets[body]!, { range } = blocks(s).find((b) => b.text.trim() === "{{body}}")!;
     return { name, cover, body, frame: range.row, left: range.col, right: s.colPx.length - range.col - range.cols, texts: {}, samples: {}, look, parts: [], gone: [], area: {} };
   })();
+
+  if (bands) plan.bands = bands;
 
   const sample = zip[`${dir}sample.md`] && strFromU8(zip[`${dir}sample.md`]!);
   plan.samples = samplesOf(sample);
@@ -63,6 +67,30 @@ export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draf
   };
 }
 
+/** セクションごとのヘッダーフッター。theme.yaml の設定から取り出し、もとの設定からは外す */
+export function bandsIn(rest: Json, cover: unknown, book: Form): Plan["bands"] {
+  const out: Record<string, Band> = {}, blank = { left: "", center: "", right: "" };
+  const bar = (v: unknown): Bar => ({ ...blank, ...(isMap(v) && v) });
+  const mode = (header: unknown, footer: unknown) => (isMap(header) || isMap(footer) ? "own" : header === false && footer === false ? "none" : "default");
+  if (isMap(cover) && (cover.header !== undefined || cover.footer !== undefined)) {
+    const m = mode(cover.header, cover.footer);
+    out.cover = { mode: m, ...(m === "own" && { bars: { header: bar(cover.header), footer: bar(cover.footer) } }) };
+  }
+  if (!isMap(rest.sections)) return Object.keys(out).length ? out : undefined;
+  const sections: Json = {};
+  for (const [name, v] of Object.entries(rest.sections)) {
+    if (!isMap(v)) { sections[name] = v; continue; }
+    const { header, footer, frame, ...look } = v, at = typeof frame === "string" ? book.sheets.findIndex((s) => s.name === frame) : -1;
+    sections[name] = look;
+    if (header === undefined && footer === undefined && frame === undefined) continue;
+    const m = at >= 0 ? "own" : mode(header, footer), s = book.sheets[at];
+    out[name] = { mode: m, ...(m === "own" && { bars: { header: bar(header), footer: bar(footer) } }), ...(s && { sheet: at, frame: bodyAt(s)?.range.row ?? 0 }) };
+  }
+  rest.sections = sections;
+  return Object.keys(out).length ? out : undefined;
+}
+const bodyAt = (s: FormSheet) => blocks(s).find((b) => b.text.trim() === "{{body}}");
+
 /** サンプル原稿の front matter から、変数の値を取り出す */
 function samplesOf(text: string | undefined): Record<string, string> {
   const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text ?? "")?.[1];
@@ -73,9 +101,10 @@ function samplesOf(text: string | undefined): Record<string, string> {
 
 /** 雛形の本文は3行しかないので、様式として読み直せるように行を足し、{{body}} を除く */
 function roomy(form: Form, plan: Plan): Form {
-  const s = form.sheets[plan.body];
-  if (!s) return form;
-  const { frame } = plan, more = 8, cells: FormSheet["cells"] = new Map();
+  return { sheets: form.sheets.map((s, i) => (i === plan.body || bandOf(plan, i) !== undefined ? room(s, rowsIn(form, plan, i)) : s)) };
+}
+function room(s: FormSheet, frame: number): FormSheet {
+  const more = 8, cells: FormSheet["cells"] = new Map();
   for (const [k, c] of s.cells) {
     const [row, col] = k.split(",").map(Number) as [number, number];
     if (row < frame) cells.set(k, c);
@@ -83,7 +112,7 @@ function roomy(form: Form, plan: Plan): Form {
     else if (row === frame + 1) for (let r = frame; r < s.rowPx.length - 1 + more; r++) cells.set(`${r},${col}`, { style: c.style });
   }
   const rowPx = [...s.rowPx, ...Array.from({ length: more }, () => s.rowPx.at(-1)!)];
-  return { sheets: form.sheets.map((x) => (x === s ? { ...s, cells, rowPx, merges: s.merges.filter((m) => m.row < frame) } : x)) };
+  return { ...s, cells, rowPx, merges: s.merges.filter((m) => m.row < frame) };
 }
 
 // ---- はじめから作ったテーマ
@@ -91,7 +120,14 @@ function roomy(form: Form, plan: Plan): Form {
 async function rebuilt(book: Form, plan: Plan, rest: Json, orientation: Orientation, begins: Start[]): Promise<{ form: Form; plan: Plan }> {
   const cover = book.sheets[plan.cover], body = book.sheets[plan.body];
   const form = blankForm(orientation, (cover ?? body ?? book.sheets[0]!).gridlines);
-  const made: Plan = { ...plan, cover: cover ? 0 : -1, body: body ? 1 : -1, parts: [] };
+  const made: Plan = { ...plan, cover: cover ? 0 : -1, body: body ? 1 : -1, parts: [], ...(plan.bands && { bands: structuredClone(plan.bands) }) };
+  for (const b of Object.values(made.bands ?? {})) { // セクションだけの枠
+    const own = book.sheets[b.sheet ?? -1];
+    if (!own) continue;
+    b.sheet = form.sheets.length;
+    form.sheets.push({ ...structuredClone(form.sheets[1]!), name: own.name });
+    made.parts.push(...partsOf(own, b.sheet, b.frame!, plan.look.font));
+  }
   if (cover) {
     const area = { rows: Math.round(sum(cover.rowPx) / CELL), cols: Math.round(sum(cover.colPx) / CELL) }, usual = areaOf(form, made, 0);
     if (area.rows !== usual.rows || area.cols !== usual.cols) made.area = { 0: area };

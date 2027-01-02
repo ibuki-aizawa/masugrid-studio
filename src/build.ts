@@ -1,8 +1,9 @@
 // 決めごと(Plan)と様式から、Masugrid のテーマ一式(theme.yaml と template.xlsx)を作る。
+import { modeOf, onCover, ownBands, type Bar } from "./bands.ts";
 import { historySection } from "./sections.ts";
 import { stringify } from "yaml";
 import { writeXlsx, type Border, type Cell, type Edge, type SheetData, type Style } from "../masugrid/src/xlsx.ts";
-import { itemId, type Plan } from "./guess.ts";
+import { itemId, rowsIn, type Plan } from "./guess.ts";
 import { KEYS, exampleOf, labelOf, used } from "./keys.ts";
 import { current, expand, layered, pagePx } from "./parts.ts";
 import { at, cellText, common, edges, gridColumns, isEven, isWatermark, MARGINS, PAPERS, starts, sum, type Form, type FormSheet, type Range, type Shape } from "./read.ts";
@@ -24,15 +25,22 @@ export function build(form: Form, plan: Plan): Kit {
   const notes: string[] = [], lost: string[] = [];
   const sheets: SheetData[] = [];
   const cover = form.sheets[plan.cover], body = form.sheets[plan.body];
-  if (cover) sheets.push(coverSheet(form, plan, notes, lost));
-  let width = form.sheets[0]!.orientation === "landscape" && plan.base ? 58 : 38; // ページ枠を使わないときの、標準の幅
+  if (cover) sheets.push(coverSheet(form, onCover(plan), notes, lost));
+  let width = form.sheets[0]!.orientation === "landscape" && plan.base ? 58 : 38; // 枠を使わないときの、標準の幅
   if (body) {
     const data = bodySheet(form, plan, notes, lost);
     width = data.merges.at(-1)!.cols;
     sheets.push(data);
   }
+  for (const [name, b] of ownBands(plan)) { // セクションだけの枠。雛形のシートを1枚ずつ足す
+    const s = form.sheets[b.sheet ?? -1];
+    if (!s) continue;
+    const data = bodySheet(form, { ...plan, body: b.sheet!, frame: b.frame!, bars: b.bars }, notes, lost, s.name), wide = data.merges.at(-1)!.cols;
+    if (wide < 20) throw new Error(`「${name}」の本文の幅が、20セルより狭くなります`);
+    sheets.push(data);
+  }
   if (!sheets.length) { // 雛形のシートがないと Excel として開けないので、使わない空のシートを入れておく
-    if (!plan.base) throw new Error("表紙かページ枠にするシートを、1枚は選んでください");
+    if (!plan.base) throw new Error("表紙かヘッダーフッターの枠にするシートを、1枚は選んでください");
     sheets.push(sheetData("空", { ...form.sheets[0]!, name: "空" }, { cells: new Map(), merges: [], pictures: [], colPx: [20], rowPx: [20] }, 0));
   }
   const { look } = plan, data = themeData(form, plan, width, notes);
@@ -83,7 +91,7 @@ function coverSheet(form: Form, plan: Plan, notes: string[], gone: string[]): Sh
   return sheetData(COVER, s, w, 0);
 }
 
-function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): SheetData {
+function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[], name = BODY): SheetData {
   const s = current(form, plan, plan.body)!;
   if (plan.bars) { s.header = bar(plan.bars.header, plan); s.footer = bar(plan.bars.footer, plan); }
   const frame = Math.min(plan.frame, s.rowPx.length);
@@ -128,13 +136,13 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[]): She
   if (bottom) for (let c = 0; c < cols; c++) line(w.cells, frame + rowsBelow - 1, c, { bottom });
   unable(s, notes);
   if (!PAPERS[s.paper]) notes.push(`「${s.name}」の用紙サイズには対応していないので、A4 にします`);
-  return sheetData(BODY, s, w, frame);
+  return sheetData(name, s, w, frame);
 }
 
 /** 1ページの中で、枠を除いて本文に使える高さ(px) */
 const pageHeight = (s: FormSheet, w: Work) => pagePx(s, w.colPx) - sum(w.rowPx);
 /** ヘッダーとフッターの書き方。Masugrid がテーマの header と footer から作るものにそろえる */
-const bar = (b: Record<"left" | "center" | "right", string>, plan: Plan) => ([["L", b.left], ["C", b.center], ["R", b.right]] as const)
+const bar = (b: Bar, plan: Plan) => ([["L", b.left], ["C", b.center], ["R", b.right]] as const)
   .filter(([, v]) => v.trim()).map(([k, v]) => `&${k}&"${plan.look.font},標準"&9 ${v.trim().replaceAll("&", "&&")}`).join("") || undefined;
 const line = (cells: Map<string, Cell>, r: number, c: number, border: Border) => {
   const old = cells.get(`${r},${c}`);
@@ -315,7 +323,23 @@ function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json
     ...plan.bars,
   });
   if (plan.sections) { if (Object.keys(plan.sections).length) out.sections = plan.sections as Json; else delete out.sections; }
+  for (const name of Object.keys(plan.bands ?? {})) { // ヘッダーフッター。継承しているものは書かない
+    const over = bandData(form, plan, name);
+    if (name === "cover") { if (Object.keys(over).length) out.cover = over; continue; }
+    const all = { ...(out.sections as Json | undefined) }, look = { ...(all[name] as Json | undefined), ...over };
+    if (Object.keys(over).length) out.sections = { ...all, [name]: look };
+  }
   return out;
+}
+/** ヘッダーフッターの書き方。表紙の初めは「なし」、ほかの初めは「継承」なので、そのときは書かない */
+function bandData(form: Form, plan: Plan, name: string): Json {
+  const mode = modeOf(plan, name), b = plan.bands![name]!, cover = name === "cover";
+  if (cover && mode === "none") { const s = form.sheets[plan.cover]; return s?.header || s?.footer ? { header: false, footer: false } : {}; }
+  if (!cover && mode === "default") return {};
+  if (mode === "default") return { header: "default", footer: "default" };
+  if (mode === "none") return { header: false, footer: false, frame: false };
+  const sheet = form.sheets[b.sheet ?? -1];
+  return { ...b.bars, ...(!cover && { frame: sheet ? sheet.name : false }) };
 }
 
 function themeYaml(form: Form, plan: Plan, theme: Json): string {
@@ -339,15 +363,15 @@ export function merge(base: Json, over: Json): Json {
 /** 雛形の中で使っている変数の項目。シート名のように自動で入るものは除く */
 export function placeholders(form: Form, plan: Plan): string[] {
   const texts: string[] = [];
-  for (const sheet of [plan.cover, plan.body]) {
+  for (const sheet of [plan.cover, plan.body, ...ownBands(plan).map(([, b]) => b.sheet ?? -1)]) {
     const s = current(form, plan, sheet);
     if (!s) continue;
-    const rows = sheet === plan.cover ? s.rowPx.length : plan.frame;
+    const rows = sheet === plan.cover ? s.rowPx.length : rowsIn(form, plan, sheet);
     for (const { text } of [...filled(s, sheet, plan, rows).cells.values()].map((c) => ({ text: cellText(c.value) }))) texts.push(text);
     for (const p of place(s, sheet, plan, rows, [])) texts.push(p.text);
     if (!plan.bars) texts.push(s.header ?? "", s.footer ?? "");
   }
-  if (plan.bars) texts.push(...Object.values(plan.bars.header), ...Object.values(plan.bars.footer));
+  for (const bars of [plan.bars, ...ownBands(plan).map(([, b]) => b.bars)]) if (bars) texts.push(...Object.values(bars.header), ...Object.values(bars.footer));
   const keys = new Set(texts.flatMap(used));
   for (const auto of ["sheet", "page", "pages", "body"]) keys.delete(auto);
   const order = ["title", ...KEYS.map((k) => k.key)];

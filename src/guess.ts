@@ -1,5 +1,6 @@
-// 様式のどのシートが表紙でどこがページ枠か、どのセルに何を差し込むかを、最初に見当を付ける。
+// 様式のどのシートが表紙でどこが枠か、どのセルに何を差し込むかを、最初に見当を付ける。
 // 当たらないこともあるので、結果はすべて画面から直せる形(Plan)にする。
+import type { Band, Bars } from "./bands.ts";
 import type { SectionLook } from "./sections.ts";
 import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range } from "./read.ts";
 import { keyOf, normalize, used } from "./keys.ts";
@@ -11,7 +12,7 @@ import { guessLook, type Look } from "./style.ts";
 export const hasOriginal = (plan: Plan): boolean => !plan.base && !plan.more;
 export interface Plan {
   name: string;
-  /** 表紙とページ枠にするシートの番号。使わなければ -1 */
+  /** 表紙と枠にするシートの番号。使わなければ -1 */
   cover: number; body: number;
   /** 毎ページの上に繰り返す行の数 */
   frame: number;
@@ -35,7 +36,13 @@ export interface Plan {
   /** 様式をインポートしてエクスポートしたテーマを開き直したときの、もとの設定。このときは、元の様式を持っていない */
   more?: Record<string, unknown>;
   /** ページの上と下に印刷する文字。様式をインポートしたときは、様式のものを使う */
-  bars?: Record<"header" | "footer", Record<"left" | "center" | "right", string>>;
+  bars?: Bars;
+  /** セクションごとのヘッダーフッター。載っていなければ、デフォルトを継承する。表紙は付けない */
+  bands?: Record<string, Band>;
+}
+/** そのシートで、画面で直せる行の数。表紙は全部、枠は枠の行まで */
+export function rowsIn(form: Form, plan: Pick<Plan, "cover" | "body" | "frame" | "bands">, sheet: number): number {
+  return sheet === plan.cover ? form.sheets[sheet]!.rowPx.length : sheet === plan.body ? plan.frame : Object.values(plan.bands ?? {}).find((b) => b.sheet === sheet)?.frame ?? 0;
 }
 
 /** 文字を差し込めるもの。セル(結合を含む)か、テキストボックス */
@@ -54,10 +61,10 @@ export function blocks(s: FormSheet, rows = s.rowPx.length): { range: Range; tex
 }
 
 /** 画面で選べるもの。空のセルは、結合されているか罫線で囲まれているものだけ */
-export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame" | "gone">, sheet: number): Item[] {
+export function items(form: Form, plan: Pick<Plan, "cover" | "body" | "frame" | "gone" | "bands">, sheet: number): Item[] {
   const s = form.sheets[sheet];
-  if (!s || (sheet !== plan.cover && sheet !== plan.body)) return [];
-  const rows = sheet === plan.cover ? s.rowPx.length : plan.frame;
+  const rows = s && rowsIn(form, plan, sheet);
+  if (!s || !rows) return [];
   const bottom = starts(s.rowPx)[rows]!;
   return [
     ...blocks(s, rows).filter((b) => b.text || b.formula !== undefined || b.range.cols > 1 || boxed(s, b.range))

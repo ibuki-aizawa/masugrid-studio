@@ -39,7 +39,7 @@ export async function scratch(start: Start, orientation: Orientation = "portrait
   return { form, plan };
 }
 
-/** 何も書かれていない、20px の方眼。1枚目が表紙、2枚目がページ枠になる */
+/** 何も書かれていない、20px の方眼。1枚目が表紙、2枚目がヘッダーフッターの枠になる */
 export function blankForm(orientation: Orientation, gridlines: boolean): Form {
   const sheet = (name: string): FormSheet => {
     const colPx = Array.from({ length: orientation === "landscape" ? 60 : 40 }, () => CELL);
@@ -50,7 +50,7 @@ export function blankForm(orientation: Orientation, gridlines: boolean): Form {
     s.rowPx = Array.from({ length: Math.floor(pagePx(s) / CELL) }, () => CELL);
     return s;
   };
-  return { sheets: [sheet("表紙"), sheet("ページ枠")] };
+  return { sheets: [sheet("表紙"), sheet("様式")] };
 }
 
 export function lookOf(t: Theme): Look {
@@ -208,6 +208,7 @@ function squeeze(parts: Part[], from: number, to: number): Map<Part, number> | u
 /** 用紙の向きを変え、パーツをほぼ同じ割合の位置へ移す */
 export function turn(form: Form, plan: Plan, orientation: Orientation): Form {
   const next = blankForm(orientation, form.sheets[0]!.gridlines), snap = (v: number) => Math.round(v / CELL) * CELL;
+  for (const s of form.sheets.slice(2)) next.sheets.push({ ...structuredClone(next.sheets[1]!), name: s.name }); // セクションだけの枠
   const [a, b] = [form.sheets[0]!, next.sheets[0]!], width = b.colPx.length * CELL, height = b.rowPx.length * CELL;
   const oldWidth = a.colPx.length * CELL, oldHeight = a.rowPx.length * CELL, kx = width / oldWidth;
   const was = new Map(plan.parts.map((p) => [p, { x: p.x, y: p.y, width: p.width, height: p.height }]));

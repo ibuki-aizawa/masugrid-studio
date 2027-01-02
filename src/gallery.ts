@@ -1,4 +1,4 @@
-// ギャラリーへの投稿の形。ギャラリーは YAML だけを受け付けるので、雛形(template.xlsx)に入っている表紙とページ枠は送れない。
+// ギャラリーへの投稿の形。ギャラリーは YAML だけを受け付けるので、雛形(template.xlsx)に入っている表紙と枠は送れない。
 // 送れる形の YAML を作り、載らないものと、公開される文字を、進む前に見せられるようにする。
 import { Document, isScalar, visit } from "yaml";
 import { builtinThemes, type Theme } from "../masugrid/src/theme.ts";
@@ -43,7 +43,7 @@ export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): 
   let theme: Json = { ...own, name: name.trim(), cover: coverOf(plan, base.cover as Json) };
   if (!plan.base) theme.page = { orientation: main.orientation, gridlines: main.gridlines };
 
-  // ページ枠を付けると、ヘッダーは空になる。枠は送れないので、ヘッダーを元に戻す
+  // 枠を付けると、ヘッダーは空になる。枠は送れないので、ヘッダーを元に戻す
   if (plan.body >= 0 && plan.bars && !Object.values(plan.bars.header).some((v) => v.trim())) { const { header: __, ...rest } = theme; theme = rest; }
   const revisions = theme.revisions as Theme["revisions"] | undefined;
   if (revisions?.columns) {
@@ -53,11 +53,18 @@ export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): 
   }
 
   if (!plan.base) {
-    left.push(...[[plan.cover, "表紙"], [plan.body, "ページ枠"]].flatMap(([i, what]) => (form.sheets[i as number] ? [`インポートした様式の${what}（「${form.sheets[i as number]!.name}」のシート）`] : [])));
+    left.push(...[[plan.cover, "表紙"], [plan.body, "枠"]].flatMap(([i, what]) => (form.sheets[i as number] ? [`インポートした様式の${what}（「${form.sheets[i as number]!.name}」のシート）`] : [])));
     left.push("様式の余白と、セルのサイズ");
   } else {
     if (plan.cover >= 0) left.push(...lostCover(form, plan, merge(base, theme) as Theme));
-    if (plan.body >= 0) left.push("ページ枠。代わりに、ヘッダーに印刷します");
+    if (plan.body >= 0) left.push("各ページの上の枠。代わりに、ヘッダーに印刷します");
+  }
+
+  // セクションごとの枠も雛形に入っているので、印刷する文字だけを送る
+  const framed = Object.entries(isMap(theme.sections) ? theme.sections : {}).filter(([, v]) => isMap(v) && typeof v.frame === "string").map(([n]) => n);
+  if (framed.length) {
+    theme.sections = Object.fromEntries(Object.entries(theme.sections as Json).map(([n, v]) => [n, framed.includes(n) ? (({ frame: __, ...rest }) => rest)(v as Json) : v]));
+    left.push(`セクションの枠（${framed.join("、")}）。ヘッダーとフッターの文字だけが載ります`);
   }
 
   const diff = differ(theme, base);
