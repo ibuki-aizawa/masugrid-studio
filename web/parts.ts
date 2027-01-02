@@ -81,7 +81,7 @@ export function style(p: Part, c: Ctx): (HTMLElement | false)[] {
   const redo = (kind: Frame, e: Edge) => { p.border = kind === "own" ? Object.fromEntries(Object.keys(p.border).map((k) => [k, e])) : framed(kind, e); c.change(true); };
   return [
     Boolean(p.text.trim()) && group("テキスト",
-      field("フォント", select([["", "本文と同じ"], ...[...new Set([font.name, ...FONTS])].filter((f) => f !== undefined).map((f): [string, string] => [f, f])], font.name ?? "", (v) => { if (v) font.name = v; else delete font.name; c.change(); })),
+      field("フォント", select([["", "デフォルトと同じ"], ...[...new Set([font.name, ...FONTS])].filter((f) => f !== undefined).map((f): [string, string] => [f, f])], font.name ?? "", (v) => { if (v) font.name = v; else delete font.name; c.change(); })),
       ...letters(font, "テキスト"),
       segRow("横位置", [["左", "left"], ["中央", "center"], ["右", "right"]] as const, p.h as "left", (v) => { p.h = v; c.change(); }),
       segRow("縦位置", [["上", "top"], ["中央", "center"], ["下", "bottom"]] as const, p.v as "top", (v) => { p.v = v; c.change(); })),

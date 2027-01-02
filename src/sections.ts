@@ -1,14 +1,16 @@
 // 名前付きセクション。原稿の <section class="名前"> … </section> を見つけ、足し、動かし、消す。見た目は、テーマの sections に名前ごとに持つ。
 import { parseDocument } from "yaml";
 import type { Plan } from "./guess.ts";
+import { RESERVED } from "../masugrid/src/theme.ts";
 import { chapters, front, kinds, outline, setFront } from "./manuscript.ts";
 import type { Column } from "./style.ts";
 
 export interface SectionColumn { label: string; width?: number; align?: "left" | "center" | "right" }
-/** テーマの sections の1つ。書いていない項目は、本文と同じ見た目になる */
+type Values = Record<string, unknown>;
+/** テーマの sections の1つ。書いていない項目は、デフォルトと同じ見た目になる */
 export interface SectionLook {
   title?: string | null; numbering?: boolean; toc?: boolean; depth?: number; rows?: number;
-  columns?: SectionColumn[]; table?: Record<string, unknown>;
+  columns?: SectionColumn[]; text?: Values; headings?: Record<string, Values>; titles?: Values; table?: Values; list?: Values; code?: Values; quote?: Values;
 }
 /** 原稿の中の1か所。from と to は、開くタグと閉じるタグの行 */
 export interface Place { name: string; from: number; to: number; head?: { line: number; text: string }; columns: string[] }
@@ -46,6 +48,35 @@ export const PRESETS: Preset[] = [
 ];
 export const presetOf = (name: string) => PRESETS.find((p) => p.name === name);
 
+// ---- 予約語
+
+/** 動きが決まっている名前。used は動きのあるもの、held はこれから使うために空けてあるもの */
+export const WORDS: Record<string, string> = { cover: "表紙", revisions: "変更履歴", toc: "目次", default: "デフォルト", figures: "図の一覧", tables: "表の一覧" };
+export const isReserved = (name: string): boolean => RESERVED.has(name);
+/** 自動で作る目次を、原稿に書く。場所を動かしたり、文章を足したりできるようになる */
+export const writeToc = (md: string): { md: string; line: number } => splice(md.split("\n"), spot(md, true), [`<section class="toc">`, "{{ toc }}", "</section>"]);
+
+// ---- セクションごとのデザイン
+
+export type Design = "h1" | "h2" | "h3" | "body" | "table" | "titles";
+export const DESIGNS: Record<Design, string> = { h1: "見出し1", h2: "見出し2", h3: "見出し3", body: "テキスト", table: "表", titles: "ページの題" };
+/** そのセクションで変えられる項目 */
+export const designsOf = (name: string): Design[] => (name === "toc" ? ["titles", "body"] : name === "revisions" ? ["titles", "body", "table"] : ["h1", "h2", "h3", "body", "table"]);
+/** デフォルトから変えた所。変えていなければ undefined */
+export function designOf(look: SectionLook | undefined, what: Design): Values | undefined {
+  const v = what === "body" ? look?.text : what === "table" || what === "titles" ? look?.[what] : look?.headings?.[what];
+  return v && Object.keys(v).length ? v : undefined;
+}
+/** 変えた所だけを書く。over がなければ、デフォルトに戻す */
+export function setDesign(look: SectionLook, what: Design, over?: Values): void {
+  const next = over && Object.fromEntries(Object.entries({ ...designOf(look, what), ...over }).filter(([, v]) => v !== undefined));
+  const value = next && Object.keys(next).length ? next : undefined, key = what === "body" ? "text" : what;
+  if (key === "text" || key === "table" || key === "titles") { if (value) look[key] = value; else delete look[key]; return; }
+  const headings = { ...look.headings };
+  if (value) headings[key] = value; else delete headings[key];
+  if (Object.keys(headings).length) look.headings = headings; else delete look.headings;
+}
+
 // ---- 見た目
 
 /** 直せる形で持つ。まだなければ、もとにしたテーマのものから始める */
@@ -56,7 +87,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** 原稿に書いたセクションに、見た目を用意する。使わなくなった、直していないものは外し、表の見出しを変えたら列の名前も合わせる */
 export function tidyLooks(plan: Plan, md: string): void {
   const list = places(md), looks = looksOf(plan), fixed = (plan.base ?? plan.more)?.sections as Record<string, unknown> | undefined;
-  for (const { name } of list) if (name !== "toc" && name !== "revisions") looks[name] ??= structuredClone(presetOf(name)?.look ?? {});
+  if (list.some((p) => p.name === "toc")) plan.look.toc.use = true;
+  if (list.some((p) => p.name === "revisions")) plan.look.history.use = true;
+  for (const { name } of list) if (!isReserved(name)) looks[name] ??= structuredClone(presetOf(name)?.look ?? {});
   for (const [name, look] of Object.entries(looks)) {
     const mine = list.filter((p) => p.name === name), first = mine.find((p) => p.columns.length);
     if (!mine.length) { if (!fixed?.[name] && same(look, presetOf(name)?.look ?? {})) delete looks[name]; continue; }

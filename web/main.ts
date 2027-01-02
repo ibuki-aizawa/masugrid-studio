@@ -25,7 +25,7 @@ import { figures, imageBox, type Taken } from "./figures.ts";
 import { dropped, sort } from "./incoming.ts";
 import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
-import { dropSection, labelFor, looksOf, places, setRevisions, tidyLooks } from "../src/sections.ts";
+import { designOf, DESIGNS, designsOf, dropSection, isReserved, labelFor, looksOf, places, presetOf, setDesign, setRevisions, tidyLooks, type Place } from "../src/sections.ts";
 import { writer, type Note } from "./manuscript.ts";
 import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Aside, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
@@ -514,9 +514,10 @@ function back(from: Snap[], to: Snap[]): void {
   if (!s) return;
   to.push(last); last = s; recorded = 0;
   ({ form, own, images } = s); plan = copy(s.plan); manual = { ...s.manual };
-  if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : now.includes("/") ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
-  if (now?.startsWith("section:")) { // 追加を取り消して無くなったページは、選んだままにしない
-    const left = places(text()).filter((p) => `section:${p.name}` === now).length;
+  if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : /^\d+\//.test(now) ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
+  const name = sectionOf(now);
+  if (name !== undefined && !isReserved(name)) { // 追加を取り消して無くなったページは、選んだままにしない
+    const left = places(text()).filter((p) => p.name === name).length;
     if (left) nth = Math.min(nth, left - 1); else { now = undefined; if (hasCanvas()) whenBuilt(first); }
   }
   pen.set(text());
@@ -725,8 +726,16 @@ function paperOf(s: TemplateSheet | FormSheet): HTMLElement {
   if (!el) papers.set(s, el = paper(onPage(s)));
   return el;
 }
-const NAMES: Record<Zone, string> = { h1: "見出し1", h2: "見出し2", h3: "見出し3", table: "表", body: "本文" };
-const isZone = (id: Picked): id is Zone => id !== undefined && id in NAMES;
+const isZone = (id: Picked): boolean => id !== undefined && /^(?:look:)?(?:h[1-3]|table|body)(?::|$)/.test(id);
+/** 選んでいるもののセクション名。デフォルトやパーツなら undefined */
+const sectionOf = (id: Picked): string | undefined => /^(?:section|look:\w+):([^]*)$/.exec(id ?? "")?.[1];
+/** セクションを選ぶときの id。変更履歴と目次は、原稿に書かなくてもあるので、別に持つ */
+const pickOf = (name: string): string => (name === "toc" ? "toc" : name === "revisions" ? "history" : `section:${name}`);
+/** キャンバスで押した見出しや表の id。名前付きセクションの中なら、そのセクションのもの */
+const zoneId = (c: Card, z: Region): string => (c.from ? `look:${z.what}:${c.from.name}` : z.what);
+const zones = () => cards.flatMap((c) => c.zones.map((z, i) => ({ c, z, key: `${c.key}/${i}`, id: zoneId(c, z) })));
+/** 選んだページとして囲むカード。変更履歴と目次のデザインは、ページごと囲む */
+const framed_ = (id: Picked): Picked => { const n = sectionOf(id); return n !== undefined && (isReserved(n) || !zones().some((x) => x.id === id)) ? pickOf(n) : id; };
 
 const world = $("world"), canvas = $("canvas");
 const desk = board(canvas, world, {
@@ -751,7 +760,7 @@ function makeCards(): Card[] {
   for (const s of list) {
     const first = s === body;
     if (first && frame && !within) { const lid = h("div", { className: "lid" }, frame.view.el); add({ key: "frame", title: "ページ枠", pick: "frame", el: lid, sheet: frame.view.sheet, edit: frame, height: frame.high, before: plan.body }); }
-    add({ key: s.kind === "body" ? `body:${list.filter((x) => x.kind === "body").indexOf(s)}` : s.kind, title: s.sheet.name, pick: s.from ? `section:${s.from.name}` : s.kind, ...(s.from && { from: s.from }), el: paperOf(s.sheet), sheet: s.sheet, zones: s.zones,
+    add({ key: s.kind === "body" ? `body:${list.filter((x) => x.kind === "body").indexOf(s)}` : s.kind, title: s.sheet.name, pick: s.from ? `section:${s.from.name}` : s.kind === "body" ? "default" : s.kind, ...(s.from && { from: s.from }), el: paperOf(s.sheet), sheet: s.sheet, zones: s.zones,
       ...(first && within && { edit: frame }), before: s.kind === "history" ? find(/(改訂|変更|改定|更新)履歴/) : s.kind === "toc" ? find(/目次/) : first && within && plan.body >= 0 && hasOriginal(plan) ? plan.body : undefined });
   }
   return out;
@@ -782,17 +791,18 @@ function drawCanvas(): void {
 }
 function drawCard(c: Card): HTMLElement {
   const { edit } = c, lidded = edit && c.key.startsWith("body:"); // 本文の上に、直せるページ枠を重ねる
-  const el = h("div", { className: `card${now !== undefined && c.pick === now ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key },
-    h("button", { type: "button", className: "card-name", onclick: () => { if (c.from) { nth = c.from.at; choose(c.pick); const p = places(text()).filter((p) => p.name === c.from!.name)[nth]; if (p && hasPen()) toText(p.from); } else choose(c.pick); } }, c.title, c.from && h("small", {}, "セクション")), h("div", { className: "sheet-box" }, c.el));
+  const el = h("div", { className: `card${now !== undefined && c.pick === framed_(now) ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key },
+    h("button", { type: "button", className: "card-name", onclick: () => { if (c.from) { nth = c.from.at; choose(c.pick); const p = places(text()).filter((p) => p.name === c.from!.name)[nth]; if (p && hasPen()) toText(p.from); } else choose(c.pick); } }, c.title, c.from && h("small", {}, "セクション"), !c.from && c.pick === "default" && h("small", {}, "デフォルト")), h("div", { className: "sheet-box" }, c.el));
   Object.assign(el.style, { left: `${c.box.x}px`, top: `${c.box.y}px`, width: `${c.box.width}px`, height: `${c.box.height}px` });
   const at = (b: HTMLElement, box: Box) => Object.assign(b.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
   c.zones.forEach((z, i) => {
-    const key = `${c.key}/${i}`, b = h("button", { type: "button", tabIndex: -1, "data-id": key, className: `zone${now === z.what ? " is-now" : ""}${anchor === key && now === z.what ? " is-anchor" : ""}`, "aria-label": `${NAMES[z.what]}: ${z.text}`, onclick: (e: MouseEvent) => {
+    const key = `${c.key}/${i}`, id = zoneId(c, z), b = h("button", { type: "button", tabIndex: -1, "data-id": key, className: `zone${now === id ? " is-now" : ""}${anchor === key && now === id ? " is-anchor" : ""}`, "aria-label": `${DESIGNS[z.what]}: ${z.text}`, onclick: (e: MouseEvent) => {
       const y = desk.at(e).y - c.box.y, row = e.detail ? z.rows.find((r) => y >= r.y && y < r.y + r.height) : undefined;
       anchor = key; following = undefined;
-      if (c.from) { nth = c.from.at; choose(c.pick); } else choose(z.what);
+      if (c.from) nth = c.from.at;
+      choose(id);
       if (hasPen() || e.detail > 1) toText(lineOf(text(), z, row?.text ?? ""), e.detail > 1); // 続けて2回押すと、そこから書ける
-    } }, h("b", {}, NAMES[z.what]));
+    } }, h("b", {}, DESIGNS[z.what]));
     at(b, z.box); el.append(b);
   });
   if (c.key.startsWith("body:") && plan.body >= 0 && !(edit && lidded)) { // 2つ目からの章の枠。押すと、ページ枠を選ぶ
@@ -828,12 +838,12 @@ function boxOf(id: Picked): Box | undefined {
   if (id === undefined) return undefined;
   const on = (c: Card, b: Box) => ({ x: c.box.x + b.x, y: c.box.y + b.y, width: b.width, height: b.height });
   for (const c of cards) { const s = c.edit?.view.spots.find((s) => s.id === id); if (s) return on(c, s.box); }
-  if (isZone(id) ) {
-    const list = cards.flatMap((c) => c.zones.map((z, i) => ({ c, z, key: `${c.key}/${i}` }))).filter(({ z }) => z.what === id);
-    const at = list.find(({ key }) => key === anchor) ?? list[0];
+  if (isZone(id)) {
+    const list = zones().filter((x) => x.id === id), at = list.find(({ key }) => key === anchor) ?? list.find(({ c }) => c.from?.at === nth) ?? list[0];
     if (at) return on(at.c, at.z.box);
   }
   if (id === "frame") { const c = cards.find((c) => c.edit?.index === plan.body); return c && on(c, { x: 0, y: 0, width: c.box.width, height: c.edit!.high }); }
+  id = framed_(id);
   const c = cards.find((c) => c.pick === id && (!c.from || c.from.at === nth)) ?? cards.find((c) => c.pick === id);
   return c && { ...c.box };
 }
@@ -876,8 +886,8 @@ function drawRulers(): void {
 
 /** show を付けると、キャンバスの見えるところへ動かす。一覧から選んだときに使う */
 function choose(id: Picked, show = false): void {
-  if (id !== now && show && id?.startsWith("section:")) nth = 0;
-  if (show && isZone(id) && id !== now) anchor = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).find(({ z }) => z.what === id)?.key ?? "";
+  if (show && sectionOf(id) !== undefined && sectionOf(id) !== sectionOf(now)) nth = 0;
+  if (show && isZone(id) && id !== now) { const list = zones().filter((x) => x.id === id); anchor = (list.find(({ c }) => c.from?.at === nth) ?? list[0])?.key ?? ""; }
   now = id; aside = undefined; menu(false);
   if (pick) endPick();
   if (id?.startsWith("sheet:")) comparing = true;
@@ -895,7 +905,7 @@ function partOf(id: string): Part {
   now = p.id;
   return p;
 }
-const isPart = (id: Picked): id is string => id !== undefined && (plan.parts.some((p) => p.id === id) || id.includes("/"));
+const isPart = (id: Picked): id is string => id !== undefined && (plan.parts.some((p) => p.id === id) || /^\d+\//.test(id));
 function remove(id: string): void {
   const i = plan.parts.findIndex((p) => p.id === id), sheet = sheetOf(plan, id);
   if (i >= 0) plan.parts.splice(i, 1); else plan.gone.push(id);
@@ -1039,7 +1049,9 @@ canvas.addEventListener("click", (e) => {
   const t = e.target as Element;
   if (t.closest("button, textarea, .over, .lid")) return;
   const key = t.closest<HTMLElement>(".card")?.dataset.key;
-  choose(narrow.matches ? undefined : cards.find((c) => c.key === key)?.pick);
+  const c = cards.find((c) => c.key === key);
+  if (c?.from) nth = c.from.at;
+  choose(narrow.matches ? undefined : c?.pick);
 });
 
 // ---- 右の欄が使う、画面の様子と操作
@@ -1053,18 +1065,20 @@ const api: Desk = {
   edit(md, said, to) {
     own = md; pen.set(md);
     nth = to?.at ?? 0; aside = undefined;
-    if (to) now = `section:${to.name}`; else if (now?.startsWith("section:") && !places(md).some((p) => `section:${p.name}` === now)) now = undefined;
+    const n = sectionOf(now);
+    if (to) now = pickOf(to.name); else if (n !== undefined && !isReserved(n) && !places(md).some((p) => p.name === n)) now = undefined;
     if (narrow.matches && !to) sheetOpen = undefined;
     changed(true);
     if (said) say(said, "file", 8000, ["元に戻す", () => back(undo, redo)]);
     if (to?.line !== undefined && hasPen()) { const { line } = to; requestAnimationFrame(() => pen.go(line)); }
-    if (to) whenBuilt(() => { if (now === `section:${to.name}`) reveal(now); });
+    if (to) whenBuilt(() => { if (now === pickOf(to.name)) reveal(now); });
   },
-  toText(what) { const all = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).filter(({ z }) => z.what === what); toText((all.find(({ key }) => key === anchor) ?? all[0])?.z.line, what !== undefined); },
+  toText(what, name) { const id = name === undefined ? what : `look:${what}:${name}`, all = zones().filter((x) => x.id === id); toText((all.find(({ key }) => key === anchor) ?? all.find(({ c }) => c.from?.at === nth) ?? all[0])?.z.line, what !== undefined); },
   another: () => void another(),
   reset() { own = undefined; pen.set(result?.kit.sample ?? ""); changed(true); },
   looks,
   wear(s, next) { wear(next); say(`テーマを「${s.name}」に変更しました`, "file", 8000, ["元に戻す", () => back(undo, redo)]); },
+  shows: (what, name) => zones().some((x) => x.id === (name === undefined ? what : `look:${what}:${name}`)),
   choose: (id) => choose(id, !isPart(id)),
   close() { aside = undefined; if (narrow.matches) sheetOpen = undefined; draw(); },
   /** 使うシートや枠の行数が変わったので、変数の見当を付け直す */
@@ -1109,14 +1123,30 @@ function pickPlace(name: string, at: number): void {
 }
 /** 次に変換し終わってから行う */
 function whenBuilt(go: () => void): void { const mine = count; const wait = () => { if (count === mine) setTimeout(wait, 60); else setTimeout(go, 160); }; wait(); }
+/** スイッチを切って原稿から消したセクション。また入れたときに、同じ中身で戻す */
+const taken: { [page: string]: { before: string; after: string; block: string[] } } = {};
+function takeOut(page: "history" | "toc", p: Place): void {
+  const before = own!;
+  own = dropSection(before, p);
+  taken[page] = { before, after: own, block: before.split("\n").slice(p.from, p.to + 1) };
+}
 function pageOn(page: "cover" | "frame" | "history" | "toc", on: boolean): void {
   if (own !== undefined && page === "history") { // 変更履歴は原稿の中の表なので、原稿にも足し引きする
     const p = places(own).find((p) => p.name === "revisions");
     plan.look.history.use = on;
-    if (!on && p) { own = dropSection(own, p); say("変更履歴を原稿から削除しました", "file", 8000, ["元に戻す", () => back(undo, redo)]); }
+    if (!on && p) { takeOut("history", p); say("変更履歴を原稿から外しました。オンにすると、同じ内容で戻ります", "file", 8000, ["元に戻す", () => back(undo, redo)]); }
     if (on) say("");
-    if (on && !p) own = setRevisions(own, columns() ?? [], [{ version: front(own)?.fields.version || "1.0", date: today(), description: "新規作成", author: front(own)?.fields.author ?? "" }]);
+    const kept = on && !p ? taken.history : undefined;
+    if (kept?.after === own) own = kept.before;
+    else if (on && !p) own = setRevisions(own, columns() ?? [], [{ version: front(own)?.fields.version || "1.0", date: today(), description: "新規作成", author: front(own)?.fields.author ?? "" }]);
+    const q = kept && own !== kept.before ? places(own).find((p) => p.name === "revisions") : undefined; // そのあと原稿を直していれば、中身だけ戻す
+    if (kept && q) { const lines = own.split("\n"); lines.splice(q.from, q.to - q.from + 1, ...kept.block); own = lines.join("\n"); }
     pen.set(own);
+  }
+  if (own !== undefined && page === "toc" && on && taken.toc?.after === own) { own = taken.toc.before; pen.set(own); }
+  if (own !== undefined && page === "toc" && !on) { // 原稿に書き出してあれば、それも消す
+    const p = places(own).find((p) => p.name === "toc");
+    if (p) { takeOut("toc", p); pen.set(own); say("目次を原稿から外しました。オンにすると、同じ場所に戻ります", "file", 8000, ["元に戻す", () => back(undo, redo)]); }
   }
   if (page === "history" || page === "toc") plan.look[page].use = on;
   if (page === "cover") plan.cover = on ? 0 : -1;
@@ -1244,25 +1274,39 @@ function drawTree(): void {
     return [...order([...own, ...all.filter(set).map(it)]), ...(rest.length ? [h("li", { className: "is-deep" }, h("details", { "data-name": `rest${sheet}`, open: rest.some((i) => i.id === now) || undefined }, h("summary", {}, `固定のテキスト ${rest.length}`), h("ul", {}, order(rest.map(it)))))] : [])];
   };
   const { history, toc } = plan.look, base = Boolean(plan.base);
-  const spots = places(text()), looks = looksOf(plan), names = [...new Set([...spots.map((p) => p.name), ...Object.keys(looks)])].filter((n) => n !== "toc" && n !== "revisions");
+  const spots = places(text()), looks = looksOf(plan), names = [...new Set([...spots.map((p) => p.name), ...Object.keys(looks)])].filter((n) => !isReserved(n) || (n !== "toc" && n !== "revisions" && spots.some((p) => p.name === n)));
+  // 中のものを選んだら、畳んであっても開く
+  const within = sectionOf(now), part = isPart(now) ? sheetOf(plan, now) : undefined;
+  if (treeAt !== now) { const key = now?.startsWith("look:") ? pickOf(within!) : isZone(now) ? "default" : part === undefined ? "" : part === plan.cover ? "cover" : part === plan.body ? "frame" : ""; if (key) unfold(key, true); }
+  const design = (name?: string) => (name === undefined ? (["h1", "h2", "h3", "body", "table"] as const) : designsOf(name)).map((what) => row(name === undefined ? what : `look:${what}:${name}`, DESIGNS[what], what === "table" ? "grid" : "text", { deep: true, note: name !== undefined && designOf(looks[name], what) ? "変更あり" : undefined }));
+  /** 折り畳める行。key は、覚えておく名前 */
+  const foldable = (key: string, name: string, ic: Icon, over: Parameters<typeof row>[3], kids: HTMLElement[]) => {
+    const is = unfolded.has(key), li = row(key, name, ic, over);
+    li.classList.add("is-fold");
+    li.prepend(kids.length ? h("button", { type: "button", className: "fold", "data-go": `fold/${key}`, "aria-expanded": String(is), "aria-label": `${name}の中を${is ? "閉じる" : "開く"}`, onclick: () => { unfold(key, !is); drawTree(); } }, icon("fold")) : h("span", { className: "fold" }));
+    return [li, ...(is ? kids : [])];
+  };
   const sections = names.flatMap((n) => {
     const mine = spots.filter((p) => p.name === n), id = `section:${n}`;
-    return [row(id, labelFor(n, spots, looks[n]), "page", { note: mine.length > 1 ? `${mine.length} ページ` : mine.length ? "セクション" : "未使用", off: !mine.length }),
-      ...(mine.length > 1 ? mine.map((p, i) => h("li", { className: `is-deep${!aside && now === id && nth === i ? " is-here" : ""}` }, h("button", { type: "button", className: "go", "data-go": `${id}/${i}`, onclick: () => pickPlace(n, i) }, h("span", {}, p.head?.text || `${i + 1}ページ目`)))) : [])];
+    return foldable(id, labelFor(n, spots, looks[n]), "page", { note: mine.length > 1 ? `${mine.length} ページ` : mine.length ? undefined : "未使用", off: !mine.length }, [
+      ...(mine.length > 1 ? mine.map((p, i) => h("li", { className: `is-deep${!aside && now === id && nth === i ? " is-here" : ""}` }, h("button", { type: "button", className: "go", "data-go": `${id}/${i}`, onclick: () => pickPlace(n, i) }, icon("page"), h("span", {}, p.head?.text || `${i + 1}ページ目`)))) : []),
+      ...design(n)]);
   });
   const on = (page: "cover" | "frame" | "history" | "toc", name: string, is: boolean) => toggle(name, is, (v) => pageOn(page, v));
-  const group = (title: string, ...kids: (HTMLElement | HTMLElement[] | false)[]) => h("section", {}, h("h2", {}, title), h("ul", {}, ...kids));
+  const group = (title: HTMLElement | string, ...kids: (HTMLElement | HTMLElement[] | false)[]) => h("section", {}, h("h2", {}, title), h("ul", {}, ...kids));
+  const keys = ["cover", "history", "toc", "default", ...names.map((n) => `section:${n}`)], some = keys.some((k) => unfolded.has(k));
+  const all = h("button", { type: "button", className: "all", "data-go": "fold-all", onclick: () => { for (const k of keys) unfold(k, !some); drawTree(); } }, some ? "すべて閉じる" : "すべて開く");
   tree.replaceChildren(
     h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }),
-      h("li", { className: aside === "assets" ? "is-now" : "" }, h("button", { type: "button", className: "go", "data-go": "assets", "aria-pressed": String(aside === "assets"), onclick: () => show("assets") }, icon("image"), h("span", {}, "アセット"), h("em", {}, Object.keys(images).length ? `画像 ${Object.keys(images).length}` : "画像")))),
-    group("ページ",
-      row("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }), plan.cover >= 0 && inside(plan.cover),
-      row("history", base ? "変更履歴" : history.label, "list", { off: !history.use, on: on("history", "変更履歴", history.use) }),
-      row("toc", "目次", "list", { off: !toc.use, on: on("toc", "目次", toc.use) }),
+      h("li", { className: aside === "assets" ? "is-now" : "" }, h("button", { type: "button", className: "go", "data-go": "assets", "aria-pressed": String(aside === "assets"), onclick: () => show("assets") }, icon("image"), h("span", {}, "アセット"), h("em", {}, Object.keys(images).length ? `画像 ${Object.keys(images).length}` : "画像"))),
+      ...(plan.body < 0 ? [row("frame", "ページ枠", "head", { off: true, on: base && on("frame", "ページ枠", false) })] : foldable("frame", "ページ枠", "head", { on: base && on("frame", "ページ枠", true) }, inside(plan.body)))),
+    h("section", {}, h("div", { className: "bar" }, h("h2", {}, "セクション"), all), h("ul", {},
+      ...foldable("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }, plan.cover >= 0 ? inside(plan.cover) : []),
+      ...foldable("history", "変更履歴", "list", { off: !history.use, on: on("history", "変更履歴", history.use) }, history.use ? design("revisions") : []),
+      ...foldable("toc", "目次", "list", { off: !toc.use, on: on("toc", "目次", toc.use) }, toc.use ? design("toc") : []),
+      ...foldable("default", "デフォルト", "page", { note: "ほかの章" }, design()),
       ...sections,
-      h("li", { className: `is-add${aside === "sections" ? " is-now" : ""}` }, h("button", { type: "button", className: "go", "data-go": "sections", "aria-pressed": String(aside === "sections"), onclick: () => show("sections") }, icon("add"), h("span", {}, "セクションを追加"))),
-      row("frame", "ページ枠", "head", { off: plan.body < 0, on: base && on("frame", "ページ枠", plan.body >= 0) }), plan.body >= 0 && inside(plan.body)),
-    group("本文のスタイル", ...([0, 1, 2] as const).map((i) => row(`h${i + 1}`, `見出し${i + 1}`, "text")), row("body", "本文", "text"), row("table", "表", "grid")),
+      h("li", { className: `is-add${aside === "sections" ? " is-now" : ""}` }, h("button", { type: "button", className: "go", "data-go": "sections", "aria-pressed": String(aside === "sections"), onclick: () => show("sections") }, icon("add"), h("span", {}, "セクションを追加"))))),
     ...(!hasOriginal(plan) ? [] : [group("元の様式", ...form.sheets.map((s, i) => row(`sheet:${i}`, s.name, "page", { note: i === plan.cover ? "表紙" : i === plan.body ? "ページ枠" : undefined })))]),
   );
   for (const d of tree.querySelectorAll("details")) if (open.has(d.dataset.name)) d.open = true;
@@ -1273,6 +1317,9 @@ function drawTree(): void {
   treeAt = now;
 }
 let treeAt: Picked;
+/** 左の一覧で開いている所。次に開いたときも、同じ形にする */
+const unfolded = new Set((wish("tree") ?? "default").split("\n"));
+function unfold(key: string, on: boolean): void { if (on) unfolded.add(key); else unfolded.delete(key); wish("tree", [...unfolded].join("\n")); }
 
 // 下のツール
 
@@ -1337,7 +1384,8 @@ addEventListener("keydown", (e) => {
     if (tool || pick) return stop();
     if (typing(e)) return (t as HTMLElement).blur();
     if (aside) return api.close();
-    return isPart(now) ? choose(sheetOf(plan, now) === plan.cover ? "cover" : "frame") : choose(undefined);
+    if (now?.startsWith("look:")) return choose(pickOf(sectionOf(now)!));
+    return choose(isZone(now) ? "default" : isPart(now) ? (sheetOf(plan, now) === plan.cover ? "cover" : "frame") : undefined);
   }
   if (t.id === "md" && mod && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? back(redo, undo) : back(undo, redo); }
   if (typing(e)) return;
@@ -1423,6 +1471,9 @@ if (given) void receive(given); else { drawHome(); void prototype(); }
 /** 試作だけのもの。見本の仕様書を、すぐに開く */
 async function prototype(): Promise<void> {
   ({ form, plan } = await scratch(starts_[0]!, side));
+  const green = "1F6B5C", screen = structuredClone(presetOf("screen")!.look); // セクションごとに変えられることが、開いてすぐ分かるように
+  setDesign(screen, "h1", { fill: green }); setDesign(screen, "table", { headFill: green });
+  looksOf(plan).screen = screen;
   source = "試作の見本です";
   start({ manual: {}, own: sampleText, doc: true });
   if (!narrow.matches) setView("canvas");

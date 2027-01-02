@@ -80,6 +80,7 @@ const ICONS = {
   list: "M2.500 4h11M5 8h8.500M5 12h8.500", add: "M8 3v10M3 8h10", tune: "M2.500 5h6M12 5h1.500M10 3.300v3.400M2.500 11H4M7.500 11h6M5.700 9.300v3.400",
   page: "M4 2.500h5.500L12.500 5.500v8h-8.500zM9.500 2.500v3h3", head: "M3.500 3v10M10.500 3v10M3.500 8h7", grid: "M2.500 3h11v10h-11zM2.500 6.300h11M2.500 9.700h11M7 3v10", whole: "M8 2.500a5.500 5.500 0 100 11 5.500 5.500 0 000-11zM8 2.500v11M8 5h4.600M8 8h5.500M8 11h4.600", back: "M10 3L5 8l5 5",
   flow: "M5.5 2.500h5v3h-5zM2 10.500h4.500v3H2zM9.500 10.500H14v3H9.500zM8 5.500v2.500M4.200 10.500V8h7.600v2.500",
+  fold: "M6 4l4 4-4 4",
 } as const;
 export type Icon = keyof typeof ICONS;
 export function icon(name: Icon): SVGElement {

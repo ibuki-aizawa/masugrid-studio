@@ -8,17 +8,18 @@ import { areaOf, clamp, lift, partId, type ImagePart, type Part } from "../src/p
 import { gridStep, type Form, type FormSheet } from "../src/read.ts";
 import { nameOf, pictures } from "../src/manuscript.ts";
 import { mainColor, recolor, type Orientation, type Start } from "../src/scratch.ts";
+import { designOf, DESIGNS, labelFor, looksOf, places, setDesign, writeToc, dropSection, type Design } from "../src/sections.ts";
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
 import { assets } from "./assets.ts";
-import { adding, section } from "./sections.ts";
+import { adding, designs, moves, section } from "./sections.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
 import { FONTS, keySelect, place, style, textPanel, type Ctx } from "./parts.ts";
 import { openPost } from "./post.ts";
 import { save } from "./save.ts";
 
 export type Sample = "h1" | "h2" | "h3" | "table";
-/** 選べるもの。パーツか様式のセルの id、本文の見た目、ページ、インポートしたシート(sheet:番号)。なければ、テーマ全体 */
+/** 選べるもの。パーツか様式のセルの id、デフォルトの見た目、セクション(section:名前)とその見た目(look:項目:名前)、インポートしたシート(sheet:番号)。なければ、テーマ全体 */
 export type Pick = string | undefined;
 /** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
 export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
@@ -60,7 +61,9 @@ export interface Desk {
   /** いまの内容で作り終えた Excel を待つ。作れなければ、理由を投げる */
   finished(): Promise<Result>;
   /** 原稿の欄を出す。what は、そのスタイルで出している所へ動かすとき */
-  toText(what?: Sample | "body"): void;
+  toText(what?: Sample | "body", name?: string): void;
+  /** その見出しや表を、いまの原稿で使っているか */
+  shows(what: Sample | "body", name?: string): boolean;
   /** 文書情報の欄を出す */
   toInfo(): void;
   /** 同じ見た目で、別の仕様書を書き始める */
@@ -103,7 +106,9 @@ export function panel(d: Desk): HTMLElement[] {
   if (!now) return whole(d);
   if (now.startsWith("sheet:")) return roles(d, Number(now.slice(6)));
   if (now.startsWith("section:")) return section(d, now.slice(8));
-  return ({ cover, frame, history, toc, body, table, h1: (x: Desk) => heading(x, 0), h2: (x: Desk) => heading(x, 1), h3: (x: Desk) => heading(x, 2) } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
+  const own = /^look:(\w+):([^]*)$/.exec(now), design = { body, table, titles, h1: (x: Desk, n?: string) => heading(x, 0, n), h2: (x: Desk, n?: string) => heading(x, 1, n), h3: (x: Desk, n?: string) => heading(x, 2, n) } as Record<string, (d: Desk, name?: string) => HTMLElement[]>;
+  if (own) return design[own[1]!]!(d, own[2]);
+  return ({ cover, frame, history, toc, default: normal, ...design } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
 }
 
 // ---- パーツと、インポートした様式のセル
@@ -213,7 +218,7 @@ function cover(d: Desk): HTMLElement[] {
   const area = areaOf(form, plan, sheet), auto = !plan.area[sheet];
   const set = (over: Partial<typeof area>) => { const first = !plan.area[sheet]; plan.area[sheet] = { ...areaOf(form, plan, sheet), ...over }; d.changed(first); };
   return [
-    head("表紙", "文書の最初のページです。下のツールバーから、テキストやロゴを追加できます"),
+    h("div", { className: "head" }, h("div", { className: "title" }, h("h2", {}, "表紙")), h("p", { className: "hint" }, "文書の最初のページです。下のツールバーから、テキストやロゴを追加できます"), h("p", { className: "hint" }, "原稿には書かず、文書情報から自動で作ります。", h("code", {}, "cover"), " は予約語です")),
     part(h("h3", {}, "印刷範囲"), h("p", { className: "hint" }, auto ? "用紙の1ページ分に合わせています。内容が少なくても、ページの下端までが範囲です" : "この範囲を、1ページに収めて印刷します"),
       stepper("縦（行）", area.rows, [5, 300], (rows) => set({ rows })), stepper("横（列）", area.cols, [5, 150], (cols) => set({ cols })),
       !auto && h("div", { className: "row" }, button("1ページ分に戻す", () => { delete plan.area[sheet]; d.changed(true); }))),
@@ -221,8 +226,8 @@ function cover(d: Desk): HTMLElement[] {
   ];
 }
 const info = (d: Desk, note: string) => part(...(d.own === undefined ? [] : [h("h3", {}, "文書情報"), h("p", { className: "hint" }, note), h("div", { className: "row tight" }, button("文書情報を編集", () => d.toInfo()))]));
-/** 選んだ本文の所を、原稿で開く */
-const write = (d: Desk, what: Sample | "body") => h("button", { type: "button", className: "link", onclick: () => d.toText(what) }, "原稿のこの場所を編集");
+/** 選んだ所を、原稿で開く */
+const write = (d: Desk, what: Sample | "body", name?: string) => !d.shows(what, name) ? h("p", { className: "hint" }, name === undefined ? "いまの原稿では、まだ使っていません" : "このセクションでは、まだ使っていません") : h("button", { type: "button", className: "link", onclick: () => d.toText(what, name) }, "原稿のこの場所を編集");
 const gaps = (d: Desk) => [
   stepper("左の余白（セル）", d.plan.left, [0, 20], (v) => { d.plan.left = v; d.changed(); }),
   stepper("右の余白（セル）", d.plan.right, [0, 20], (v) => { d.plan.right = v; d.changed(); }),
@@ -241,47 +246,74 @@ const off = (d: Desk, title: string, note: string, page: Parameters<Desk["pageOn
   head(title, note), part(d.plan.base || page === "history" || page === "toc" ? h("div", { className: "row" }, button(`${title}を追加`, () => d.pageOn(page, true), "primary")) : h("p", { className: "hint" }, hasOriginal(d.plan) ? `左の「元の様式」から、${title}に使うシートを選んでください` : `開いたテーマに${title}が含まれていないため、追加できません`)),
 ];
 const rename = (d: Desk, at: { label: string }) => part(h("h3", {}, "シート名"), h("input", { value: at.label, "aria-label": "シート名", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) at.label = v; d.changed(true); } }));
+/** 予約語のページの見出し。原稿での書き方も添える */
+const reservedHead = (title: string, note: string, tag: string) => h("div", { className: "head" }, h("div", { className: "title" }, h("h2", {}, title)), h("p", { className: "hint" }, note), h("p", { className: "hint" }, h("code", {}, tag), " は予約語です"));
+const written = (d: Desk, name: string) => places(d.text).find((p) => p.name === name);
 function history(d: Desk): HTMLElement[] {
-  const { history } = d.plan.look;
+  const { history } = d.plan.look, here = written(d, "revisions");
   if (!history.use) return off(d, "変更履歴", "いつ、誰が、どこを変えたかの表です。原稿に書いた履歴を出力します", "history");
-  return [head("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の表です。「文書情報」の欄でも編集できます"), rename(d, history), info(d, "変更履歴の行は、文書情報で追加します"),
-    part(h("h3", {}, "表"), stepper("行数（空行を含む）", history.rows, [0, 60], (v) => { history.rows = v; d.changed(); }), columns(d), h("p", { className: "hint" }, "色と線は「表」のスタイルと同じです"), link(d, "table", "表のスタイルを編集"))];
+  return [reservedHead("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の表で、「文書情報」の欄でも編集できます", '<section class="revisions">'), info(d, "変更履歴の行は、文書情報で追加します"),
+    ...(here && d.own !== undefined ? [moves(d, here, "場所")] : []), designs(d, "revisions"), rename(d, history),
+    part(h("h3", {}, "表の列"), stepper("行数（空行を含む）", history.rows, [0, 60], (v) => { history.rows = v; d.changed(); }), columns(d))];
 }
 function toc(d: Desk): HTMLElement[] {
-  const { toc } = d.plan.look;
-  return toc.use ? [head("目次", "見出しから自動生成します"), rename(d, toc)] : off(d, "目次", "見出しから自動生成する一覧です", "toc");
+  const { toc } = d.plan.look, here = written(d, "toc");
+  if (!toc.use) return off(d, "目次", "見出しから自動生成する一覧です", "toc");
+  return [reservedHead("目次", here ? "見出しから自動生成します。場所は、原稿に書いた所です" : "見出しから自動生成します。原稿に書かなくても、最初の章の前に付きます", '<section class="toc">'),
+    ...(d.own === undefined ? [] : here ? [moves(d, here, "場所"), part(h("div", { className: "row tight" }, button("自動の場所に戻す", () => d.edit(dropSection(d.text, here), "目次を自動の場所に戻しました", { name: "toc", at: 0 }))))]
+      : [part(h("h3", {}, "場所"), h("p", { className: "hint" }, "場所を変えたり、文章を足したりするときは、原稿に書き出します"), h("div", { className: "row tight" }, button("原稿に書き出す", () => { const made = writeToc(d.text); d.edit(made.md, "目次を原稿に書き出しました", { name: "toc", at: 0, line: made.line }); })))]),
+    designs(d, "toc"), rename(d, toc)];
 }
 export const link = (d: Desk, to: Pick, label: string) => h("button", { type: "button", className: "link", onclick: () => d.choose(to) }, label);
 
-// ---- 本文の見た目
+// ---- 見出しや表の見た目。セクションの名前があれば、そのセクションだけを変える
 
 const LINES: [string, string][] = [["", "なし"], ["hair", "極細"], ["thin", "細い"], ["medium", "中くらい"], ["thick", "太い"], ["double", "二重"], ["dotted", "点線"]];
 const line = (label: string, value: string | null, change: (v: string) => void, none = true) => field(label, select(none ? LINES : LINES.slice(1), value ?? "", change, { className: "half" }), true);
 const from = (d: Desk, what: Sample) => hasOriginal(d.plan) && part(h("p", { className: "hint" }, d.plan.look.found[what] ? "様式から検出したスタイルです" : "様式から検出できなかったので、仮のスタイルです"), h("div", { className: "row tight" }, button("元の様式からスタイルをコピー", () => d.copyLook(what))));
 
-function body(d: Desk): HTMLElement[] {
-  const { look } = d.plan;
-  return [head("本文", "すべてのページの本文に反映されます"), part(write(d, "body")),
-    part(h("h3", {}, "テキスト"), stepper("サイズ", look.size, [8, 14], (v) => { look.size = v; d.changed(); }, 0.5), color("色", look.color, (v) => { look.color = v; d.changed(); }), link(d, undefined, "フォントは「テーマ全体」で変更します")),
-    ...(d.plan.body >= 0 ? [part(h("h3", {}, "本文の余白"), gaps(d))] : [])];
+const labelOfSection = (d: Desk, name: string) => (name === "toc" ? d.plan.look.toc.label : name === "revisions" ? "変更履歴" : labelFor(name, places(d.text), looksOf(d.plan)[name]));
+/** いまの値と、書き込む先。セクションでは、変えた項目だけを書く */
+function dress<T extends object>(d: Desk, what: Design, base: T, name: string | undefined, note: string): { x: T; set: (over: Partial<T>) => void; top: HTMLElement } {
+  if (name === undefined) return { x: base, set: (over) => { Object.assign(base, over); d.changed(); }, top: head(DESIGNS[what], note) };
+  const looks = looksOf(d.plan), look = looks[name] ??= {}, label = labelOfSection(d, name), owner = name === "toc" ? "toc" : name === "revisions" ? "history" : `section:${name}`;
+  const reset = h("div", { className: "row tight", hidden: !designOf(look, what) }, button("デフォルトに戻す", () => { setDesign(look, what); d.changed(true); }));
+  return {
+    x: { ...base, ...designOf(look, what) }, set: (over) => { setDesign(look, what, over as Record<string, unknown>); reset.hidden = false; d.changed(); },
+    top: h("div", { className: "head" }, h("button", { type: "button", className: "link up", onclick: () => d.choose(owner) }, `‹ ${label}`), h("div", { className: "title" }, h("h2", {}, DESIGNS[what])), h("p", { className: "hint" }, `「${label}」だけに反映されます。変えていない項目は、デフォルトと同じです`), reset),
+  };
 }
-function heading(d: Desk, i: number): HTMLElement[] {
-  const x = d.plan.look.headings[i]!, id = `h${i + 1}` as "h1" | "h2" | "h3", set = (over: Partial<typeof x>) => { Object.assign(x, over); d.changed(); };
+function normal(d: Desk): HTMLElement[] {
+  return [head("デフォルト", "どのセクションにも入れていない章に使います。セクションで変えていない項目も、ここと同じになります"), designs(d), ...(d.plan.body >= 0 ? [part(h("h3", {}, "余白"), gaps(d))] : [])];
+}
+function body(d: Desk, name?: string): HTMLElement[] {
+  const { look } = d.plan, base: { size: number; color: string; font?: string } = name === undefined ? look : { size: look.size, color: look.color };
+  const { x, set, top } = dress(d, "body", base, name, "すべてのセクションのもとになる、文章と表の中の文字です");
+  return [top, ...(name === "toc" || name === "revisions" ? [] : [part(write(d, "body", name))]),
+    part(h("h3", {}, "テキスト"), name !== undefined && field("フォント", select([["", "デフォルトと同じ"], ...[...new Set([x.font, ...FONTS])].filter((f) => f !== undefined).map((f): [string, string] => [f, f])], x.font ?? "", (v) => set({ font: v || undefined } as Partial<typeof x>))),
+      stepper("サイズ", x.size, [8, 14], (v) => set({ size: v }), 0.5), color("色", x.color, (v) => set({ color: v })), name === undefined && link(d, undefined, "フォントは「テーマ全体」で変更します"))];
+}
+function titles(d: Desk, name?: string): HTMLElement[] {
+  const { x, set, top } = dress(d, "titles", d.plan.look.titles, name, "変更履歴と目次の、ページの題です");
+  return [top, part(h("h3", {}, "テキスト"), stepper("サイズ", x.size, [8, 40], (v) => set({ size: v })), color("色", x.color, (v) => set({ color: v })), segRow("位置", [["左", "left"], ["中央", "center"]] as const, x.align, (v) => set({ align: v })))];
+}
+function heading(d: Desk, i: number, name?: string): HTMLElement[] {
+  const id = `h${i + 1}` as "h1" | "h2" | "h3", { x, set, top } = dress(d, id, d.plan.look.headings[i]!, name, `原稿の ${"#".repeat(i + 1)} の行です。セクションで変えていない見出しすべてに反映されます`);
   return [
-    head(`見出し${i + 1}`, `原稿の ${"#".repeat(i + 1)} の行です。同じレベルの見出しすべてに反映されます`),
-    part(write(d, id)),
-    from(d, id) || undefined,
+    top,
+    part(write(d, id, name)),
+    (name === undefined && from(d, id)) || undefined,
     part(h("h3", {}, "テキスト"), stepper("サイズ", x.size, [6, 40], (v) => set({ size: v })), check("太字", x.bold, (v) => set({ bold: v })), color("色", x.color, (v) => set({ color: v }))),
     part(h("h3", {}, "サイズ"), stepper("高さ（行）", x.rows, [1, 5], (v) => set({ rows: v })), stepper("インデント（セル）", x.indent, [0, 5], (v) => set({ indent: v }))),
     part(h("h3", {}, "塗りと線"), maybeColor("塗り", x.fill, (v) => set({ fill: v })), maybeColor("左の帯", x.barColor, (v) => set({ barColor: v })), line("下の線", x.line, (v) => set({ line: (v || null) as typeof x.line })), color("線の色", x.lineColor, (v) => set({ lineColor: v }))),
   ].filter((x) => x !== undefined);
 }
-function table(d: Desk): HTMLElement[] {
-  const { table: t } = d.plan.look, set = (over: Partial<typeof t>) => { Object.assign(t, over); d.changed(); };
+function table(d: Desk, name?: string): HTMLElement[] {
+  const { x: t, set, top } = dress(d, "table", d.plan.look.table, name, "セクションで変えていない、すべての表に反映されます");
   return [
-    head("表", "変更履歴を含む、すべての表に反映されます"),
-    part(write(d, "table")),
-    from(d, "table") || undefined,
+    top,
+    name === "revisions" ? undefined : part(write(d, "table", name)),
+    (name === undefined && from(d, "table")) || undefined,
     part(h("h3", {}, "見出し行"), maybeColor("塗り", t.headFill, (v) => set({ headFill: v })), color("テキストの色", t.headColor, (v) => set({ headColor: v })), check("太字", t.headBold, (v) => set({ headBold: v })), check("中央揃え", t.headAlign === "center", (v) => set({ headAlign: v ? "center" : "column" }))),
     part(h("h3", {}, "線"), line("種類", t.line, (v) => set({ line: v as typeof t.line }), false), color("色", t.lineColor, (v) => set({ lineColor: v })), check("縦の線", t.sides, (v) => set({ sides: v }))),
   ].filter((x) => x !== undefined);
