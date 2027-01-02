@@ -1530,7 +1530,7 @@ function menu(open: boolean): void {
       item(doc ? "同じテーマで新しい仕様書" : "このテーマで仕様書を書く", () => void another(), "いまのドラフトは残ります"),
       before && item("前の原稿に戻す", swapBack, ".md を開く前の原稿です"), h("hr"),
       item("ドラフトをファイルに保存", () => void saveDraft()), item("ファイルを開く", () => anyPicker.click()), h("hr"),
-      ...[...document.querySelectorAll<HTMLAnchorElement>(".top-nav a")].map((a) => h("a", { href: a.href, target: "_blank", rel: "noopener" }, a.textContent)), h("hr"),
+      ...[...document.querySelectorAll<HTMLAnchorElement>(".top-nav a:not([aria-current]), .top-git")].map((a) => h("a", { href: a.href, target: "_blank", rel: "noopener" }, a.textContent)), h("hr"),
       item($("mode").title || "画面の明るさ", () => $("mode").click()),
     ].filter((x) => x !== undefined));
   }
