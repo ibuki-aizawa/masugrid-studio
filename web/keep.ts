@@ -56,7 +56,9 @@ export async function put(id: string, name: string, { form, images, ...work }: D
     tx.objectStore("list").put(entry, entry.id);
     tx.objectStore("work").put(work, entry.id);
     if (!same.form || !old || apart) tx.objectStore("form").put(form, entry.id);
-    if (images && (!same.images || !old || apart)) tx.objectStore("form").put(images, pictures(entry.id));
+    if (!same.images || !old || apart) { // 最後の画像を削除したら、前に書いた分も消す
+      if (images && Object.keys(images).length) tx.objectStore("form").put(images, pictures(entry.id)); else tx.objectStore("form").delete(pictures(entry.id));
+    }
   } catch (e) { tx.abort(); throw e; }
   await end;
   return { entry, apart };

@@ -10,6 +10,7 @@ import { nameOf, pictures } from "../src/manuscript.ts";
 import { mainColor, recolor, type Orientation, type Start } from "../src/scratch.ts";
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
+import { assets } from "./assets.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
 import { FONTS, keySelect, place, style, textPanel, type Ctx } from "./parts.ts";
 import { openPost } from "./post.ts";
@@ -20,10 +21,13 @@ export type Sample = "h1" | "h2" | "h3" | "table";
 export type Pick = string | undefined;
 /** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
 export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
+export type Aside = "export" | "assets";
 /** 画面の様子と、直したあとにすること */
 export interface Desk {
   readonly form: Form; readonly plan: Plan; readonly result: Result | undefined;
-  readonly now: Pick; readonly comparing: boolean; readonly exporting: boolean;
+  readonly now: Pick; readonly comparing: boolean;
+  /** 右の欄に、選んでいるものの代わりに出しているもの */
+  readonly aside: Aside | undefined;
   /** 変数のうち、画面で直したもの */
   readonly manual: Record<string, string | null>;
   /** 投稿のモーダルで書いた、ギャラリーでの表示名 */
@@ -36,6 +40,17 @@ export interface Desk {
   readonly name: string; readonly base: string;
   /** 原稿の画像 */
   readonly images: Record<string, Uint8Array>;
+  /** いま見せている原稿と、別の .md を開く前の原稿 */
+  readonly text: string; readonly former: string | undefined;
+  /** 画像を選んで、一覧に足す。原稿には書き込まない */
+  addPictures(): void;
+  /** 一覧の画像を、原稿のカーソルの所に書き込む */
+  insertPicture(name: string): void;
+  /** 選んだファイルに差し替える。まだない画像なら、その名前で足す */
+  swapPicture(name: string): void;
+  dropPictures(names: string[]): void;
+  /** 原稿のその行を見せる */
+  toLine(line: number): void;
   /** いまの内容で作り終えた Excel を待つ。作れなければ、理由を投げる */
   finished(): Promise<Result>;
   /** 原稿の欄を出す。what は、そのスタイルで出している所へ動かすとき */
@@ -50,6 +65,8 @@ export interface Desk {
   looks(side: Orientation, note: boolean, go: (s: Start, made: { form: Form; plan: Plan }) => void): Promise<HTMLElement[]>;
   wear(s: Start, made: { form: Form; plan: Plan }): void;
   changed(redraw?: boolean): void;
+  /** 中身は変えずに、右の欄だけを作り直す */
+  changedView(): void;
   choose(id: Pick): void;
   /** 変数の見当を付け直す */
   again(): void;
@@ -67,15 +84,15 @@ export type Picture = { data: Uint8Array; ext: ImagePart["ext"]; width: number; 
 type Kids = Parameters<typeof h>[2][];
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-const part = (...kids: Kids): HTMLElement => h("div", {}, ...kids);
-const head = (title: string, note?: string, ...kids: Kids): HTMLElement => h("div", { className: "head" }, h("div", { className: "title" }, h("h2", {}, title), ...kids), note && h("p", { className: "hint" }, note));
+export const part = (...kids: Kids): HTMLElement => h("div", {}, ...kids);
+export const head = (title: string, note?: string, ...kids: Kids): HTMLElement => h("div", { className: "head" }, h("div", { className: "title" }, h("h2", {}, title), ...kids), note && h("p", { className: "hint" }, note));
 const fold = (name: string, title: string, note: string | undefined, ...kids: Kids): HTMLElement =>
   h("details", { "data-name": name }, h("summary", {}, h("span", {}, title, note && h("span", { className: "found" }, ` ${note}`))), ...kids);
-const button = (label: string, onclick: () => void, className = ""): HTMLElement => h("button", { type: "button", className: `button ${className}`, onclick }, label);
+export const button = (label: string, onclick: () => void, className = ""): HTMLElement => h("button", { type: "button", className: `button ${className}`, onclick }, label);
 
 /** 今の選び方に合う欄 */
 export function panel(d: Desk): HTMLElement[] {
-  if (d.exporting) return output(d);
+  if (d.aside) return d.aside === "export" ? output(d) : assets(d);
   const { now } = d;
   if (!now) return whole(d);
   if (now.startsWith("sheet:")) return roles(d, Number(now.slice(6)));

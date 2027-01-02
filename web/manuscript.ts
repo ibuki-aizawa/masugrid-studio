@@ -18,6 +18,7 @@ export interface On {
   images(files: File[]): void;
   pickImages(): void;
   openFile(): void;
+  openAssets(): void;
   info(): Info;
 }
 export interface Note { text: string; line?: number; act?: [string, () => void] }
@@ -36,6 +37,8 @@ export interface Writer {
   info(): void;
   openInfo(on: boolean): void;
   can(undo: boolean, redo: boolean): void;
+  /** アセットの数と、その欄を出しているか */
+  assets(count: number, open: boolean): void;
 }
 
 const INLINE = /(`[^`\n]+`|!?\[[^\]\n]*\]\([^)\n]*\)|\*\*[^*\n]+\*\*)/;
@@ -104,10 +107,11 @@ export function writer(root: HTMLElement, on: On): Writer {
   const mark = (what: "heading" | "bullet" | "number") => () => { area.focus({ preventScroll: true }); const e = prefix(area.value, area.selectionStart, area.selectionEnd, what); apply(e, e.from); };
   const info = h("button", { type: "button", className: "md-open", "aria-expanded": "false", "aria-controls": "md-info", onclick: () => self.openInfo(Boolean(form.hidden)) }, "文書情報");
   const undo = tool("元に戻す", "undo", () => on.undo(false), { className: "md-undo" }), redo = tool("やり直す", "redo", () => on.undo(true), { className: "md-undo" });
+  const assets = h("button", { type: "button", className: "md-open", "aria-pressed": "false", title: "原稿の画像を、一覧で確認する", onclick: () => on.openAssets() }, "アセット");
   bar.append(info, h("span", { className: "md-tools" },
     tool("見出し（押すたびに深くなります）", "H", mark("heading")), tool("太字（Ctrl か ⌘ と B）", "B", wrap), tool("箇条書き", "list", mark("bullet")), tool("番号付きリスト", "1.", mark("number")),
     tool("表を追加", "grid", () => add(TABLE)), tool("Mermaid の図を追加", "flow", () => add(DIAGRAM)), tool("画像を追加", "image", () => on.pickImages()), undo, redo),
-    h("button", { type: "button", className: "md-open md-file", onclick: () => on.openFile() }, ".md を開く"));
+    assets, h("button", { type: "button", className: "md-open md-file", onclick: () => on.openFile() }, ".md を開く"));
 
   // ---- 下の欄。表の中では表の操作、ほかでは注意と文字数
   let footed = "";
@@ -209,6 +213,7 @@ export function writer(root: HTMLElement, on: On): Writer {
     info: drawInfo,
     openInfo(open) { form.hidden = !open; info.setAttribute("aria-expanded", String(open)); shape = ""; drawInfo(); if (open) form.querySelector("input")?.focus(); },
     can(a, b) { undo.disabled = !a; redo.disabled = !b; },
+    assets(n, open) { assets.textContent = n ? `アセット ${n}` : "アセット"; assets.setAttribute("aria-pressed", String(open)); },
   };
   return self;
 }

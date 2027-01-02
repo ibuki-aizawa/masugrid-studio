@@ -11,7 +11,7 @@ import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
 import { framed, freeSpot, lift, partId, skipIds, snapper, clamp, type Box, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
-import { front, kinds, decode, nameOf, pictures, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
+import { front, inLink, kinds, decode, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
 import { documentIn, isTheme, openZip } from "../src/reopen.ts";
 import { frameParts, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { headingLook, rowAt, tableLook } from "../src/style.ts";
@@ -26,7 +26,7 @@ import { dropped, sort } from "./incoming.ts";
 import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
 import { writer, type Note } from "./manuscript.ts";
-import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
+import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Aside, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
 import { lineOf, placeOf, regions, type Region, type Zone } from "./regions.ts";
 import { save } from "./save.ts";
@@ -46,7 +46,8 @@ let now: Picked; // 選んでいるもの
 let anchor = ""; // 同じ見た目のものが並ぶとき、そのうちの押したところ
 let tool: Adding | undefined; // これから置くパーツ
 let pick: Sample | undefined; // 様式から見た目を選んでいる途中
-let comparing = false, compared = false, exporting = false; // compared は、参照元を選ぶ前に比較していたか
+let comparing = false, compared = false; // compared は、参照元を選ぶ前に比較していたか
+let aside: Aside | undefined; // 右の欄に、選んでいるものの代わりに出しているもの
 let sheetOpen: "list" | "side" | undefined; // 狭い画面で、下に出している欄
 let manual: Record<string, string | null> = {}; // 画面で直した変数。見当を付け直しても残す。null は元の文字のまま
 let own: string | undefined; // 書いた原稿。なければ、テーマから作った見本
@@ -147,9 +148,8 @@ function start(at?: Pick<Draft, "manual" | "own" | "doc" | "before" | "images">,
   clearTimeout(timer); count++; // 前のものを作り直している途中なら、捨てる
   charts.forget();
   manual = at?.manual ?? {}; own = at?.own; doc = at?.doc === true; before = at?.before; post = {}; now = pick = tool = result = shown = undefined; error = "";
-  const used = new Set([own, before?.own].flatMap((t) => (t ? pictures(t).map(nameOf) : [])));
-  images = Object.fromEntries(Object.entries(at?.images ?? {}).filter(([k]) => used.has(k))); // 原稿から消した画像は、ここで捨てる
-  comparing = exporting = false; arrive = true; sheetOpen = undefined; onSide = "";
+  images = at?.images ?? {}; // 原稿で使っていない画像も残す。アセットの欄で、見て消せる
+  comparing = false; aside = undefined; arrive = true; sheetOpen = undefined; onSide = "";
   const last_ = wish("view");
   view = !doc ? "canvas" : last_ === "write" || last_ === "canvas" ? last_ : "split";
   small = doc ? "write" : "canvas";
@@ -257,12 +257,12 @@ async function openFiles(files: File[], at?: string): Promise<void> {
   if (here && doc) {
     if (look) { wear(look); say(`この仕様書のテーマを「${look.name}」に変更しました${words === undefined ? rest : ""}`, at, 8000, ["元に戻す", () => back(undo, redo)]); }
     if (words !== undefined) replace(md!.name, words, rest);
-    if (pics.length) await addImages(pics, words === undefined, words === undefined);
+    if (pics.length) await addImages(pics, words === undefined ? "put" : "with");
     return;
   }
   if (here && !look) { // テーマを作っている途中。原稿を入れても、テーマのまま
     if (words !== undefined) replace(md!.name, words, rest);
-    if (pics.length) await addImages(pics, words === undefined, words === undefined);
+    if (pics.length) await addImages(pics, words === undefined ? "put" : "with");
     return;
   }
   // ここからは、新しく始める
@@ -278,7 +278,7 @@ async function openFiles(files: File[], at?: string): Promise<void> {
   start({ manual: {}, own: words!, doc: true });
   dirty = true; void flush(); // 手元のファイルの写しなので、直す前でも残しておく
   say(`${md!.name}${pics.length ? ` と、画像 ${pics.length} 個を開きました` : " を開きました"}${look ? "" : `。テーマは ${starts_[0]!.name} です`}${rest}`, "file", 8000);
-  if (pics.length) await addImages(pics, false, false);
+  if (pics.length) await addImages(pics, "with");
 }
 const PLACE_ = { step: "cover", sheet: 0 };
 
@@ -308,24 +308,72 @@ function wear(next: { form: Form; plan: Plan }): void {
   pen.info();
   if (hasCanvas()) requestAnimationFrame(first);
 }
-/** 原稿の画像を足す。put を付けると、カーソルの所に書き込む */
-async function addImages(files: File[], put: boolean, tell = true): Promise<void> {
+/** 画像のファイルを読む。大きすぎるものは、縮めて PNG か JPEG にする */
+async function readPicture(f: File): Promise<{ data: Uint8Array; ext: string }> {
+  const read = await readImage(f), was = /\.([^.]+)$/.exec(f.name)?.[1]?.toLowerCase();
+  return f.size < 3_000_000 && was ? { data: await bytes(f), ext: was } : { data: read.data, ext: read.ext === "jpeg" ? "jpg" : read.ext };
+}
+const split_ = (name: string) => { const ext = /\.[^.]+$/.exec(name)?.[0] ?? ""; return { stem: name.slice(0, name.length - ext.length), ext: ext.slice(1) }; };
+/** ほかの画像と重ならない名前。中身も同じなら、同じ名前のままにする */
+function freeName(name: string, all: typeof images, data: Uint8Array): string {
+  const { stem, ext } = split_(name);
+  let out = name;
+  for (let n = 2; all[out] && !sameBytes(all[out]!, data); n++) out = `${stem}-${n}.${ext}`;
+  return out;
+}
+/** 原稿の画像を足す。put はカーソルの所に書き込む、list は一覧に足すだけ、fill は原稿に書いてある名前に合わせる、with は .md と一緒に開いた分 */
+async function addImages(files: File[], how: "put" | "list" | "fill" | "with"): Promise<void> {
   const mine = kept, added: string[] = [], failed: string[] = [], next = { ...images }, wanted = new Set(pictures(text()).map(nameOf));
+  let count = 0;
   for (const f of files) {
-    let data: Uint8Array, name = nameOf(f.name) || "image.png";
-    try { const read = await readImage(f); if (f.size < 3_000_000) data = await bytes(f); else { data = read.data; if (!wanted.has(name)) name = `${name.replace(/\.[^.]+$/, "")}.${read.ext === "jpeg" ? "jpg" : read.ext}`; } } catch { failed.push(f.name); continue; }
-    if (put && !wanted.has(name)) { // 書き込む名前に使えない文字を除き、同じ名前の別の画像とは分ける
-      name = name.replace(/[\s()<>%#?\[\]]+/g, "-").replace(/^-+|-+(?=\.[^.]+$)/g, "");
-      const [stem, ext] = [name.replace(/\.[^.]+$/, ""), /\.[^.]+$/.exec(name)?.[0] ?? ""];
-      for (let n = 2; next[name] && !sameBytes(next[name]!, data); n++) name = `${stem}-${n}${ext}`;
-      added.push(`![${stem}](images/${name})`);
+    let name = nameOf(f.name) || "image.png", read: Awaited<ReturnType<typeof readPicture>>;
+    try { read = await readPicture(f); } catch { failed.push(f.name); continue; }
+    if (!wanted.has(name) || (how === "list" && next[name])) {
+      const { stem, ext } = split_(name);
+      if (!ext || !sameKind(ext, read.ext)) name = `${ext ? stem : name}.${read.ext}`;
+      if (how === "put" || how === "list") { // 書き込む名前に使えない文字を除き、同じ名前の別の画像とは分ける
+        name = name.replace(/[\s()<>%#?\[\]]+/g, "-").replace(/^-+|-+(?=\.[^.]+$)/g, "");
+        name = freeName(/^\./.test(name) ? `image${name}` : name, next, read.data);
+      }
+      if (how === "put") added.push(`![${split_(name).stem}](images/${inLink(name)})`);
     }
-    next[name] = data;
+    next[name] = read.data; count++;
   }
   if (mine !== kept) return; // 読む間に、ほかのものを開いた
+  images = count ? next : images;
+  if (added.length) { if (!hasPen()) setView("split"); pen.put(added.join("\n\n")); }
+  else if (count) { if (how === "with") last = snap(); else record(true); draw(); later(); } // 一緒に開いた分は、.md を開いたのと合わせて1回で戻す
+  if (how !== "with" || failed.length) say(failed.length ? `${failed.join("、")} は、画像として読み込めません${count ? `。ほかの ${count} 個は読み込みました` : ""}` : added.length ? "画像を原稿に追加しました" : how === "list" ? `画像を ${count} 個追加しました。原稿に入れるには「挿入」を押してください` : `画像を ${count} 個読み込みました`);
+}
+const sameKind = (a: string, b: string) => { const k = (x: string) => x.toLowerCase().replace(/^(jpeg|jfif|jpe)$/, "jpg"); return k(a) === k(b); };
+/** 画像の中身を入れ替える。種類が変わるときは、名前の最後と、原稿の書き方も合わせる */
+async function swapImage(name: string, file: File): Promise<void> {
+  const mine = kept, had = Boolean(images[name]);
+  let read: Awaited<ReturnType<typeof readPicture>>;
+  try { read = await readPicture(file); } catch { return say(`${file.name} は、画像として読み込めません`); }
+  if (mine !== kept) return;
+  const { stem, ext } = split_(name), next = { ...images }, same = sameKind(ext, read.ext), to = same ? name : freeName(`${stem}.${read.ext}`, next, read.data);
+  next[to] = read.data;
+  if (!same) {
+    if (own !== undefined) own = renamePicture(own, name, to);
+    if (!(before?.own && pictures(before.own).some((p) => nameOf(p) === name))) delete next[name]; // 前の原稿に戻したときに要る分は残す
+  }
   images = next;
-  if (added.length) { if (!hasPen()) setView("split"); pen.put(added.join("\n\n")); } else later();
-  if (tell || failed.length) say(failed.length ? `${failed.join("、")} は、画像として読み込めません` : added.length ? "画像を原稿に追加しました" : `画像を ${files.length} 個読み込みました`);
+  pen.set(text());
+  changed(true);
+  say(`${name} を${had ? "差し替えました" : "読み込みました"}${same ? "" : `。画像の形式に合わせて、名前を ${to} に変えました`}`, "file", 8000, ["元に戻す", () => back(undo, redo)]);
+}
+function dropImages(names: string[]): void {
+  const old = names.map((n) => [n, images[n]!] as const);
+  images = Object.fromEntries(Object.entries(images).filter(([n]) => !names.includes(n)));
+  changed(true);
+  say(names.length > 1 ? `使っていない画像を ${names.length} 個削除しました` : `${names[0]} を削除しました`, "file", 8000, ["元に戻す", () => { images = { ...Object.fromEntries(old), ...images }; changed(true); }]);
+}
+function insertImage(name: string): void {
+  const path = pictures(text()).find((p) => nameOf(p) === name) ?? `images/${inLink(name)}`;
+  if (!hasPen()) setView("split"); else if (narrow.matches) { aside = sheetOpen = undefined; draw(); }
+  pen.put(`![${split_(name).stem.replace(/[\[\]]/g, "")}](${path})`);
+  say(`${name} を原稿に挿入しました`);
 }
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 /** Excel に入れられる形の画像。SVG や WebP は PNG にする */
@@ -352,14 +400,14 @@ function keepSoon(): void {
   dirty = true;
   wait ||= setTimeout(() => void flush(), 400) as unknown as number;
 }
-const draftNow = (): Draft => ({ ...last, source, ...PLACE(), ...(doc && { doc }), ...(before && { before }), ...(Object.keys(images).length > 0 && { images }) });
+const draftNow = (): Draft => { const { images: pics, ...rest } = last; return { ...rest, source, ...PLACE(), ...(doc && { doc }), ...(before && { before }), ...(Object.keys(pics).length > 0 && { images: pics }) }; };
 /** 書いていない分があれば、いま書く。閉じる前、入口に戻る前、ほかのものを開く前にも呼ぶ */
 function flush(): Promise<void> {
   clearTimeout(wait); wait = 0;
   const k = kept;
   if (!dirty || !k) return writing;
   dirty = false; jobs++;
-  const s = last, pics = images, name = nameNow(), draft = draftNow();
+  const s = last, pics = last.images, name = nameNow(), draft = draftNow();
   return writing = writing.then(async () => {
     try {
       const { entry, apart } = await keep.put(k.id, name, draft, k.entry?.mark, { form: k.form === s.form, images: k.images === pics });
@@ -443,10 +491,11 @@ async function carryOn(e: keep.Entry): Promise<string | undefined> {
 
 // ---- 元に戻す
 
-interface Snap { form: Form; plan: Plan; manual: typeof manual; own: string | undefined }
+/** images は、変えるたびに新しい入れ物にするので、そのまま覚える */
+interface Snap { form: Form; plan: Plan; manual: typeof manual; own: string | undefined; images: typeof images }
 /** 画像の中身は写さずに、決めごとを写す */
 const copy = <T>(v: T): T => (v instanceof Uint8Array || typeof v !== "object" || v === null ? v : Array.isArray(v) ? v.map(copy) as T : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) as T);
-const snap = (): Snap => ({ form, plan: copy(plan), manual: { ...manual }, own });
+const snap = (): Snap => ({ form, plan: copy(plan), manual: { ...manual }, own, images });
 const undo: Snap[] = [], redo: Snap[] = [];
 let last: Snap, recorded = 0, began = 0;
 /** 直す前の形を覚える。続けて直している間は、1回にまとめる */
@@ -459,7 +508,7 @@ function back(from: Snap[], to: Snap[]): void {
   const s = from.pop();
   if (!s) return;
   to.push(last); last = s; recorded = 0;
-  ({ form, own } = s); plan = copy(s.plan); manual = { ...s.manual };
+  ({ form, own, images } = s); plan = copy(s.plan); manual = { ...s.manual };
   if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : now.includes("/") ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
   pen.set(text());
   draw(); later();
@@ -545,7 +594,7 @@ function notes(): Note[] {
   const lines = text().split("\n");
   return [
     ...(error ? [{ text: error, line: lineIn(error) }] : []), ...(result?.warnings ?? []).map((w) => ({ text: w, line: lineIn(w) })),
-    ...pictures(text()).filter((p) => !images[nameOf(p)]).map((p): Note => { const line = lines.findIndex((l) => l.includes(p)); return { text: `画像 ${nameOf(p)} を読み込んでいません`, ...(line >= 0 && { line }), act: ["画像を選ぶ", () => pickPictures(false)] }; }),
+    ...pictures(text()).filter((p) => !images[nameOf(p)]).map((p): Note => { const line = lines.findIndex((l) => l.includes(p)); return { text: `画像 ${nameOf(p)} を読み込んでいません`, ...(line >= 0 && { line }), act: ["画像を選ぶ", () => pickPictures((f) => void addImages(f, "fill"))] }; }),
     ...(result?.broken ?? []).map((w) => ({ text: w.split("\n")[0]!, line: lineIn(w) })),
   ];
 }
@@ -560,7 +609,8 @@ const hasPen = () => viewNow() !== "canvas", hasCanvas = () => viewNow() !== "wr
 function setView(v: View): void {
   const from = viewNow();
   if (narrow.matches) { small = v === "canvas" ? "canvas" : "write"; sheetOpen = undefined; } else { view = v; if (doc) wish("view", v); }
-  exporting = false; tool = undefined; kitOpen = false;
+  if (aside === "export" || narrow.matches) aside = undefined;
+  tool = undefined; kitOpen = false;
   if (pick && !hasCanvas()) endPick();
   draw();
   if (from === viewNow() || !hasCanvas() || arrive) return;
@@ -572,8 +622,8 @@ function setView(v: View): void {
   });
 }
 const mdPicker = $("md-picker") as HTMLInputElement, picturePicker = $("pictures") as HTMLInputElement;
-let putting = true; // 選んだ画像を、原稿に書き込むか
-function pickPictures(put: boolean): void { putting = put; picturePicker.click(); }
+let picked: (files: File[]) => void; // 選んだ画像の行き先
+function pickPictures(then: typeof picked, many = true): void { picked = then; picturePicker.multiple = many; picturePicker.click(); }
 const pen = writer($("writer"), {
   input(next, alone) {
     own = next;
@@ -585,15 +635,16 @@ const pen = writer($("writer"), {
   },
   caret: (line) => follow(line),
   undo: (again) => (again ? back(redo, undo) : back(undo, redo)),
-  images: (files) => void addImages(files, true),
-  pickImages: () => pickPictures(true),
+  images: (files) => void addImages(files, "put"),
+  pickImages: () => pickPictures((f) => void addImages(f, "put")),
   openFile: () => mdPicker.click(),
+  openAssets: () => show("assets"),
   info: () => ({ keys: placeholders(form, plan), columns: columns() }),
 });
 for (const input of [mdPicker, picturePicker]) input.addEventListener("change", () => {
   const files = [...input.files ?? []];
   input.value = "";
-  if (input === mdPicker) void openFiles(files); else void addImages(files, putting);
+  if (input === mdPicker) void openFiles(files); else if (files.length) picked(files);
 });
 /** 原稿を出して、その行へ動かす。場所を選ばないときは、出すだけ */
 function toText(line?: number, focus = false): void {
@@ -799,7 +850,7 @@ function drawRulers(): void {
 /** show を付けると、キャンバスの見えるところへ動かす。一覧から選んだときに使う */
 function choose(id: Picked, show = false): void {
   if (show && isZone(id) && id !== now) anchor = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).find(({ z }) => z.what === id)?.key ?? "";
-  now = id; exporting = false; menu(false);
+  now = id; aside = undefined; menu(false);
   if (pick) endPick();
   if (id?.startsWith("sheet:")) comparing = true;
   if (show && !hasCanvas()) setView(narrow.matches ? "canvas" : "split");
@@ -966,8 +1017,8 @@ canvas.addEventListener("click", (e) => {
 // ---- 右の欄が使う、画面の様子と操作
 
 const api: Desk = {
-  get form() { return form; }, get plan() { return plan; }, get result() { return result; }, get now() { return now; }, get comparing() { return comparing; }, get exporting() { return exporting; }, get post() { return post; },
-  get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get images() { return images; },
+  get form() { return form; }, get plan() { return plan; }, get result() { return result; }, get now() { return now; }, get comparing() { return comparing; }, get aside() { return aside; }, get post() { return post; },
+  get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get images() { return images; }, get text() { return text(); }, get former() { return before && (before.own ?? ""); },
   changed, remove, finished, toInfo,
   toText(what) { const all = cards.flatMap((c) => c.zones.map((z, i) => ({ z, key: `${c.key}/${i}` }))).filter(({ z }) => z.what === what); toText((all.find(({ key }) => key === anchor) ?? all[0])?.z.line, what !== undefined); },
   another: () => void another(),
@@ -975,7 +1026,7 @@ const api: Desk = {
   looks,
   wear(s, next) { wear(next); say(`テーマを「${s.name}」に変更しました`, "file", 8000, ["元に戻す", () => back(undo, redo)]); },
   choose: (id) => choose(id, !isPart(id)),
-  close() { exporting = false; if (narrow.matches) sheetOpen = undefined; draw(); },
+  close() { aside = undefined; if (narrow.matches) sheetOpen = undefined; draw(); },
   /** 使うシートや枠の行数が変わったので、変数の見当を付け直す */
   again() {
     const { samples } = plan;
@@ -996,6 +1047,11 @@ const api: Desk = {
     if (c) requestAnimationFrame(() => desk.show({ ...c.box, height: Math.min(c.box.height, c.box.width) }, "fit"));
   },
   pickImage: chooseImage,
+  changedView: () => drawSide(),
+  addPictures: () => pickPictures((f) => void addImages(f, "list")),
+  insertPicture: insertImage, dropPictures: dropImages,
+  swapPicture: (name) => pickPictures(([f]) => void swapImage(name, f!), false),
+  toLine(line) { if (narrow.matches) { aside = sheetOpen = undefined; draw(); } toText(line); },
   ground(sheet) {
     const e = cards.find((c) => c.edit?.index === sheet)?.edit;
     if (e) return { sheet: e.view.sheet, width: e.view.width, height: e.high };
@@ -1012,7 +1068,7 @@ function pageOn(page: "cover" | "frame" | "history" | "toc", on: boolean): void 
     if (plan.bars) plan.bars.header = on ? { left: "", center: "", right: "" } : { left: "{{title}} {{subtitle}}", center: "", right: "{{document_id}}" };
     if (on && !plan.frame) plan.frame = 3;
   }
-  now = page; exporting = false;
+  now = page; aside = undefined;
   changed(true);
   if (on) { const mine = count; const wait = () => { if (count === mine) setTimeout(wait, 60); else setTimeout(() => { if (now === page) reveal(page); }, 120); }; wait(); }
 }
@@ -1024,7 +1080,7 @@ function draw(): void {
   work.dataset.sheet = narrow.matches ? sheetOpen ?? "" : "";
   const v = viewNow(), name = $("name") as HTMLInputElement;
   work.dataset.view = v;
-  work.dataset.panel = narrow.matches || v === "canvas" || exporting || (v === "split" && panelOn) ? "on" : "off";
+  work.dataset.panel = narrow.matches || v === "canvas" || aside || (v === "split" && panelOn) ? "on" : "off";
   name.setAttribute("aria-label", doc ? "文書名" : "テーマ名"); name.title = doc ? "文書名" : "テーマ名";
   if (document.activeElement !== name) name.value = nameNow();
   drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide();
@@ -1067,17 +1123,26 @@ divider.addEventListener("keydown", (e) => {
   e.preventDefault(); e.stopPropagation();
 });
 function drawSide(): void {
-  const side = $("side"), open = [...side.querySelectorAll("details[open]")].map((d) => (d as HTMLElement).dataset.name), at = exporting ? "export" : now ?? "", top = side.scrollTop;
+  const side = $("side"), open = [...side.querySelectorAll("details[open]")].map((d) => (d as HTMLElement).dataset.name), at = aside ?? now ?? "", top = side.scrollTop;
+  const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#side [data-hold]")?.dataset.hold;
   side.replaceChildren(...panel(api));
   for (const d of side.querySelectorAll("details")) if (open.includes(d.dataset.name)) d.open = true;
   side.scrollTop = at === onSide ? top : 0;
+  if (held) side.querySelector<HTMLElement>(`[data-hold="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
   onSide = at;
+}
+/** エクスポートかアセットの欄を、右に出す。出ていれば閉じる */
+function show(what: Aside): void {
+  aside = aside === what ? undefined : what;
+  if (narrow.matches) sheetOpen = aside && "side";
+  draw();
+  if (aside) $("side").querySelector<HTMLElement>(".title .icon")?.focus({ preventScroll: true });
 }
 function drawActions(): void {
   $("actions").replaceChildren(...[
-    !narrow.matches && view === "split" && h("button", { type: "button", className: "button", "aria-pressed": String(panelOn), title: "色、フォント、パーツなどの欄を、右に表示します", onclick: () => { panelOn = exporting || !panelOn; exporting = false; wish("panel", panelOn ? "on" : "off"); draw(); } }, "プロパティ"),
+    !narrow.matches && view === "split" && h("button", { type: "button", className: "button", "aria-pressed": String(panelOn && !aside), title: "色、フォント、パーツなどの欄を、右に表示します", onclick: () => { panelOn = Boolean(aside) || !panelOn; aside = undefined; wish("panel", panelOn ? "on" : "off"); draw(); } }, "プロパティ"),
     hasOriginal(plan) && hasCanvas() && h("button", { type: "button", className: "button", "aria-pressed": String(comparing), title: "元の様式を、出力の下に並べて比較します", onclick: () => { pick = undefined; comparing = !comparing; if (narrow.matches) sheetOpen = undefined; draw(); requestAnimationFrame(comparing ? fitAll : first); } }, "比較"),
-    h("button", { type: "button", className: "button primary", "aria-pressed": String(exporting), onclick: () => { exporting = !exporting; if (narrow.matches) sheetOpen = exporting ? "side" : undefined; draw(); } }, "エクスポート"),
+    h("button", { type: "button", className: "button primary", "aria-pressed": String(aside === "export"), onclick: () => show("export") }, "エクスポート"),
   ].filter((x) => x !== false));
 }
 function drawTrouble(): void {
@@ -1108,8 +1173,8 @@ function endPick(): void { if (pick) comparing = compared; pick = undefined; }
 function drawTree(): void {
   const tree = $("tree"), top = tree.scrollTop, open = new Set([...tree.querySelectorAll<HTMLElement>("details[open]")].map((d) => d.dataset.name)), held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tree [data-go]")?.dataset.go;
   const lost = result?.kit.lost ?? [];
-  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", !exporting && now === id && "is-now"].filter(Boolean).join(" ") },
-    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": !exporting && now === id ? "true" : undefined, onclick: () => choose(id, true) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
+  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", !aside && now === id && "is-now"].filter(Boolean).join(" ") },
+    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": !aside && now === id ? "true" : undefined, onclick: () => choose(id, true) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
   const inside = (sheet: number): HTMLElement[] => {
     const list = (id: string, box: Box, el: HTMLElement) => ({ id, box, el });
     const spots = new Map(cards.find((c) => c.edit?.index === sheet)?.edit?.view.spots.map((s) => [s.id, s.box]) ?? []);
@@ -1124,7 +1189,8 @@ function drawTree(): void {
   const on = (page: "cover" | "frame" | "history" | "toc", name: string, is: boolean) => toggle(name, is, (v) => pageOn(page, v));
   const group = (title: string, ...kids: (HTMLElement | HTMLElement[] | false)[]) => h("section", {}, h("h2", {}, title), h("ul", {}, ...kids));
   tree.replaceChildren(
-    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" })),
+    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }),
+      h("li", { className: aside === "assets" ? "is-now" : "" }, h("button", { type: "button", className: "go", "data-go": "assets", "aria-pressed": String(aside === "assets"), onclick: () => show("assets") }, icon("image"), h("span", {}, "アセット"), h("em", {}, Object.keys(images).length ? `画像 ${Object.keys(images).length}` : "画像")))),
     group("ページ",
       row("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }), plan.cover >= 0 && inside(plan.cover),
       row("history", base ? "変更履歴" : history.label, "list", { off: !history.use, on: on("history", "変更履歴", history.use) }),
@@ -1148,7 +1214,7 @@ let kitOpen = false;
 function drawTools(): void {
   const box = $("tools"), held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tools [data-tool]")?.dataset.tool;
   const b = (id: string, name: string, ic: Icon, go: () => void, over: Record<string, unknown> = {}, tip = name) => h("button", { type: "button", "data-tool": id, title: tip, "aria-label": tip, onclick: go, ...over }, icon(ic), h("span", { "aria-hidden": "true" }, name));
-  const sheet = (which: "list" | "side") => () => { kitOpen = false; sheetOpen = sheetOpen === which ? undefined : which; if (which === "side") exporting = false; draw(); };
+  const sheet = (which: "list" | "side") => () => { kitOpen = false; sheetOpen = sheetOpen === which && !(which === "side" && aside) ? undefined : which; aside = undefined; draw(); };
   box.replaceChildren(
     h("div", { className: "phone" }, b("list", "レイヤー", "list", sheet("list"), { "aria-pressed": String(sheetOpen === "list") })),
     h("div", { className: "phone" }, b("add", "追加", "add", () => { kitOpen = !kitOpen; drawTools(); }, { "aria-expanded": String(kitOpen) }, "パーツを追加")),
@@ -1156,10 +1222,11 @@ function drawTools(): void {
       TOOLS.map(([kind, name, note, ic, key]) => b(kind, name, ic, () => hold(tool === kind ? undefined : kind), { "aria-pressed": String(tool === kind) }, `${name}を追加: ${note}（${key}）`))),
     h("div", {}, b("undo", "戻す", "undo", () => back(undo, redo), { disabled: !undo.length }, "元に戻す"), b("redo", "やり直す", "redo", () => back(redo, undo), { disabled: !redo.length })),
     h("div", { className: "zooms" }, h("button", { type: "button", className: "wide", "aria-label": "縮小", title: "縮小", onclick: () => desk.zoom(desk.cam.k / 1.25) }, "−"), h("button", { type: "button", id: "percent", className: "wide", title: "100% で表示", onclick: () => desk.zoom(1) }), h("button", { type: "button", className: "wide", "aria-label": "拡大", title: "拡大", onclick: () => desk.zoom(desk.cam.k * 1.25) }, "+"), b("fit", "全体", "fit", () => { if (sheetOpen) { sheetOpen = undefined; draw(); } requestAnimationFrame(fitAll); }, {}, "全ページを表示（Shift + 1）")),
-    h("div", { className: "phone" }, b("side", "プロパティ", "tune", sheet("side"), { "aria-pressed": String(sheetOpen === "side" && !exporting) })),
+    h("div", { className: "phone" }, b("side", "プロパティ", "tune", sheet("side"), { "aria-pressed": String(sheetOpen === "side" && !aside) })),
   );
   if (held) box.querySelector<HTMLElement>(`[data-tool="${held}"]`)?.focus();
   pen.can(undo.length > 0, redo.length > 0);
+  pen.assets(Object.keys(images).length, aside === "assets");
   drawZoom();
 }
 function drawZoom(): void { const p = document.getElementById("percent"); if (p) { const t = `${Math.round(desk.cam.k * 100)}%`; if (p.textContent !== t) { p.textContent = t; p.setAttribute("aria-label", `いまは ${t}。100% で表示`); } } }
@@ -1189,7 +1256,7 @@ $("menu-open").addEventListener("click", () => menu(Boolean($("menu").hidden)));
 addEventListener("pointerdown", (e) => { if (!(e.target as Element).closest("#menu, #menu-open")) menu(false); if (kitOpen && !(e.target as Element).closest("#tools")) { kitOpen = false; drawTools(); } }, true);
 const named = $("name") as HTMLInputElement;
 named.addEventListener("input", () => { const v = named.value.trim(); if (!v) return; if (doc) inform("title", v); else plan.name = v; record(false); later(); });
-named.addEventListener("change", () => { named.value = nameNow(); if (exporting) drawSide(); });
+named.addEventListener("change", () => { named.value = nameNow(); if (aside) drawSide(); });
 named.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) named.blur(); });
 
 // ---- キー
@@ -1203,7 +1270,7 @@ addEventListener("keydown", (e) => {
     if (kitOpen) { kitOpen = false; return drawTools(); }
     if (tool || pick) return stop();
     if (typing(e)) return (t as HTMLElement).blur();
-    if (exporting) return api.close();
+    if (aside) return api.close();
     return isPart(now) ? choose(sheetOf(plan, now) === plan.cover ? "cover" : "frame") : choose(undefined);
   }
   if (t.id === "md" && mod && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? back(redo, undo) : back(undo, redo); }
@@ -1269,7 +1336,9 @@ addEventListener("drop", (e) => {
   document.body.classList.remove("is-over");
   if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
-  if (!document.querySelector("dialog[open]")) void dropped(e.dataTransfer).then((files) => openFiles(files));
+  if (document.querySelector("dialog[open]")) return;
+  const toList = aside === "assets" && Boolean((e.target as Element).closest?.("#side")); // アセットの欄に落とした画像は、一覧に足すだけにする
+  void dropped(e.dataTransfer).then((files) => (toList && files.length && files.every((f) => sort([f]).images.length) ? addImages(files, "list") : openFiles(files)));
 });
 narrow.addEventListener("change", () => { if (!$("work").hidden) { sheetOpen = undefined; draw(); requestAnimationFrame(first); } });
 let wide = 0;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chapters, decode, editTable, enter, front, fromTsv, insert, outline, pictures, prefix, setFront, setTitle, starter, tableAt, titleOf, valuesOf } from "../src/manuscript.ts";
+import { chapters, decode, editTable, enter, front, fromTsv, inLink, insert, nameOf, outline, pictures, placed, prefix, renamePicture, setFront, setTitle, starter, tableAt, titleOf, valuesOf } from "../src/manuscript.ts";
 
 const MD = `---
 # 提出用
@@ -31,6 +31,13 @@ revisions:
 test("見出しと表を、行の番号と一緒に見つける", () => {
   assert.deepEqual(outline(MD).map((m) => [m.kind, m.level, m.text, m.line]), [["heading", 1, "はじめに", 9], ["table", 0, "", 11], ["heading", 2, "画面F-01", 21]]);
   assert.deepEqual(pictures(MD), ["images/a%20b.png"]);
+});
+test("画像を使っている行がわかり、名前を変えると原稿の書き方も合う", () => {
+  const md = "---\ntitle: x\n---\n\n![a](images/a.png)\n\n```\n![a](images/a.png)\n```\n\n<!-- ![a](a.png) -->\n\n![b](<docs/a.png> \"図\") と ![外](https://example.com/a.png) と ![c](b.png)\n";
+  assert.deepEqual(placed(md), [{ path: "images/a.png", line: 4 }, { path: "docs/a.png", line: 12 }, { path: "b.png", line: 12 }]);
+  const next = renamePicture(md, "a.png", "新しい 図(1).jpg"), name = inLink("新しい 図(1).jpg");
+  assert.equal(next, md.replace("images/a.png", `images/${name}`).replace("docs/a.png", `docs/${name}`));
+  assert.deepEqual(pictures(next).map(nameOf), ["新しい 図(1).jpg", "新しい 図(1).jpg", "b.png"]);
 });
 test("文書情報は、直した項目だけを書き換える", () => {
   assert.equal(front(MD)!.fields.version, "1.10");

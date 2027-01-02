@@ -100,12 +100,22 @@ export function starter(keys: readonly string[], columns: readonly string[], tod
   return `---\n${stringify(info, { lineWidth: 0 })}---\n\n# はじめに\n\n## 目的\n\nこの文書の目的を書きます。\n\n## 用語\n\n| 用語 | 意味 |\n| --- | --- |\n|  |  |\n\n# 機能\n\n## 機能の一覧\n\n- \n`;
 }
 
-/** 原稿に書かれた画像の場所。http の画像は、変換できないので含めない */
-export function pictures(md: string): string[] {
-  const lines = md.split(/\r?\n/), kind = kinds(lines);
-  const text = lines.filter((_, i) => kind[i] !== "code" && kind[i] !== "front" && kind[i] !== "comment").join("\n");
-  return [...new Set([...text.matchAll(/!\[[^\]]*\]\(\s*<?([^)>"]+?)>?\s*(?:"[^"]*")?\s*\)/g)].map((m) => m[1]!).filter((u) => !/^(https?|data):/i.test(u)))];
+const PICTURE = /(!\[[^\]]*\]\(\s*<?)([^)>"]+?)(?=>?\s*(?:"[^"]*")?\s*\))/g;
+const isFile = (path: string) => !/^(https?|data):/i.test(path);
+const isText = (kind: Kind | undefined) => kind !== "code" && kind !== "front" && kind !== "comment";
+/** 原稿に書かれた画像の場所と、その行。http の画像は、変換できないので含めない */
+export function placed(md: string): { path: string; line: number }[] {
+  const lines = md.split(/\r?\n/), kind = kinds(lines), body = lines.map((l, i) => (isText(kind[i]) ? l : "")).join("\n");
+  return [...body.matchAll(PICTURE)].filter((m) => isFile(m[2]!)).map((m) => ({ path: m[2]!, line: body.slice(0, m.index).split("\n").length - 1 }));
 }
+export const pictures = (md: string): string[] => [...new Set(placed(md).map((p) => p.path))];
+/** 画像の名前を変えたときに、原稿の中の書き方も合わせる */
+export function renamePicture(md: string, from: string, to: string): string {
+  const lines = md.split("\n"), kind = kinds(lines);
+  return lines.map((l, i) => (isText(kind[i]) ? l.replace(PICTURE, (all, head: string, path: string) => (isFile(path) && nameOf(path) === from ? head + path.replace(/[^\\/]*$/, "") + inLink(to) : all)) : l)).join("\n");
+}
+/** 画像を原稿に書くときの、リンクに使えない文字を置き換えた名前 */
+export const inLink = (name: string) => name.replace(/[\s()<>"%#?\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
 /** 画像の名前。フォルダーが違っても、同じ名前なら同じ画像とみなす */
 export const nameOf = (path: string) => { let p = path; try { p = decodeURIComponent(path); } catch { /* % を含む名前 */ } return p.replace(/^.*[\\/]/, "").normalize("NFC"); };
 
