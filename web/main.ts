@@ -742,7 +742,7 @@ interface Card {
   bars?: { header: Bar; footer: Bar };
 }
 let cards: Card[] = [], onSide = "";
-const GAP = 88;
+const GAP = 88; // 元の様式の段との間は、縮めても名前が上の用紙に重ならないよう、2倍空ける
 const papers = new WeakMap<object, HTMLElement>();
 function paperOf(s: TemplateSheet | FormSheet): HTMLElement {
   let el = papers.get(s);
@@ -826,10 +826,10 @@ function drawCanvas(): void {
   for (const c of cards) {
     const mate = both && c.before !== undefined ? old(c.before) : undefined;
     put(c, x, 0);
-    if (mate) { put(mate, x, after + GAP); olds.push(mate); }
+    if (mate) { put(mate, x, after + GAP * 2); olds.push(mate); }
     x += Math.max(c.leaf.width, mate?.leaf.width ?? 0) + GAP;
   }
-  for (const i of rest) { const c = old(i); put(c, x, after + GAP); olds.push(c); x += c.leaf.width + GAP; }
+  for (const i of rest) { const c = old(i); put(c, x, after + GAP * 2); olds.push(c); x += c.leaf.width + GAP; }
   cards.push(...olds);
   world.replaceChildren(...cards.map(drawCard));
   if (held) world.querySelector<HTMLElement>(`[data-id="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
