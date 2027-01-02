@@ -585,6 +585,8 @@ async function make(): Promise<void> {
         loadFile: async (path) => {
           if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
           if (path.endsWith(TEMPLATE)) return kit.template;
+          // テスト結果(CTRF)はここでは読まない。仮の画像を返すと JSON として読めずに止まるので、ないことにする
+          if (/\.json$/i.test(path)) throw Object.assign(new Error(path), { code: "ENOENT" });
           return imageOf(path);
         },
         renderDiagrams: async (sources, theme) => { box.figs = await ask(sources, theme); return box.figs.diagrams; },
