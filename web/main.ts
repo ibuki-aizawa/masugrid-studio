@@ -10,7 +10,7 @@ import { blocks, guess, guessTexts, hasOriginal, items, rowsIn, type Item, type 
 import { sound, toFile, type Draft } from "../src/draft.ts";
 import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
-import { framed, freeSpot, leafOf, lift, partId, skipIds, snapper, clamp, type Box, type Laid, type Part } from "../src/parts.ts";
+import { framed, freeSpot, leafOf, lift, partId, skipIds, snapper, clamp, type Box, type Laid, type Part, type TextPart } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
 import { byStudio, front, gather, inLink, kinds, decode, looseIn, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
 import { documentIn, isTheme, openZip, startFrom } from "../src/reopen.ts";
@@ -24,13 +24,16 @@ import { dragging, nudged, overlay } from "./editor.ts";
 import { gallery } from "./extra.ts";
 import { figures, imageBox, type Taken } from "./figures.ts";
 import { assetRows } from "./assets.ts";
+import { rawSheets, rolesOf } from "./template.ts";
 import { dropped, sort } from "./incoming.ts";
 import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
 import { designOf, DESIGNS, designsOf, dropSection, isReserved, labelFor, looksOf, places, presetOf, setDesign, setRevisions, tidyLooks, type Place } from "../src/sections.ts";
 import { writer, type Note } from "./manuscript.ts";
-import { duplicate, fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Aside, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
+import { cloned, mates, restack, shifted, spread, union } from "../src/arrange.ts";
+import { fileBase, itemOf, panel, setText, sheetOf, STANDARD, type Aside, type Desk, type Pick as Picked, type Picture, type Result, type Sample } from "./panels.ts";
 import { readImage } from "./parts.ts";
+import { brush, dab } from "./rich.ts";
 import { lineOf, placeOf, regions, type Region, type Zone } from "./regions.ts";
 import { save } from "./save.ts";
 import { yamlPane } from "./yaml.ts";
@@ -42,12 +45,13 @@ import minimal from "../themes/minimal.yaml";
 import modern from "../themes/modern.yaml";
 
 const $ = (id: string) => document.getElementById(id)!;
-type Adding = "text" | "key" | "image" | "stamps" | "box" | "line";
+type Adding = "text" | "key" | "image" | "stamps" | "box" | "line" | "paint";
 /** 変換した Excel の、キャンバスに出す分。作り直しに失敗したときは、前のものを見せ続ける */
 interface Shown { sheets: { sheet: TemplateSheet; kind: "history" | "toc" | "body"; zones: Region[]; from?: { name: string; at: number } }[]; cover?: TemplateSheet }
 
 let form: Form, plan: Plan;
 let now: Picked; // 選んでいるもの
+let also: string[] = []; // now と一緒に選んでいるパーツ
 let nth = 0; // 同じ名前のセクションのうち、選んでいるもの
 let anchor = ""; // 同じ見た目のものが並ぶとき、そのうちの押したところ
 let tool: Adding | undefined; // これから置くパーツ
@@ -528,6 +532,9 @@ function back(from: Snap[], to: Snap[]): void {
 }
 /** 無くなったものは、選んだままにしない */
 function settle(): void {
+  const gone = (id: string) => (/^\d+\//.test(id) ? !itemOf({ form, plan }, id) : !plan.parts.some((p) => p.id === id));
+  also = isPart(now) ? also.filter((id) => id !== now && !gone(id) && sheetOf(plan, id) === sheetOf(plan, now!)) : [];
+  if (isPart(now) && gone(now) && also.length) now = also.shift();
   if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : /^\d+\//.test(now) ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
   if (now?.startsWith("bars:") && !isReserved(now.slice(5)) && !places(text()).some((p) => p.name === now!.slice(5)) && !looksOf(plan)[now.slice(5)]) now = undefined;
   const name = sectionOf(now);
@@ -768,7 +775,7 @@ const world = $("world"), canvas = $("canvas");
 const desk = board(canvas, world, {
   view: () => { drawRulers(); drawZoom(); },
   blocked: (e) => {
-    if (tool) return true;
+    if (tool || (e.shiftKey && !narrow.matches)) return true;
     const t = e.target as Element, spot = t.closest(".spot");
     return Boolean(t.closest("textarea") || (spot && (e.pointerType === "mouse" || spot.classList.contains("is-now"))));
   },
@@ -813,9 +820,45 @@ function makeCards(): Card[] {
   }
   return out;
 }
+/** template.xlsx の中身を、そのまま見せている間か。左の一覧で選ぶ */
+const rawNow = () => aside === "template" && Boolean(result);
+let spotBack: { x: number; y: number; k: number } | undefined; // 素のテンプレートを見せる前に、見ていた所
+function drawRaw(): void {
+  const roles = rolesOf(plan, text());
+  let x = 0;
+  cards = rawSheets(result!.kit).map((raw, i) => {
+    const s = onPage(raw), box = { x: 0, y: 0, width: sum(s.colPx), height: sum(s.rowPx) };
+    const c: Card = { key: `raw:${i}`, title: s.name === roles[i] ? s.name : `${s.name}（${roles[i] ?? ""}）`, pick: undefined, box, ...leafOf(s, box), el: paperOf(raw), sheet: s, zones: [], bars: printed(raw) };
+    c.box.x = x - c.leaf.x; c.box.y = -c.leaf.y; x += c.leaf.width + GAP;
+    return c;
+  });
+  world.replaceChildren(...cards.map((c, i) => {
+    const el = drawCard(c);
+    el.classList.add("is-raw");
+    for (const x of el.querySelectorAll(".is-now")) x.classList.remove("is-now", "is-many");
+    el.addEventListener("click", (e) => { e.stopPropagation(); if ((e.target as Element).closest(".card-name")) api.showRaw(i); }, true); // 見るだけ。押しても、編集には移らない
+    return el;
+  }));
+  world.classList.remove("is-taken");
+  drawRulers();
+}
+/** 素のテンプレートを、キャンバスに出す */
+function openRaw(): void {
+  if (aside === "template") return api.close();
+  inline?.done();
+  if (pick) endPick();
+  tool = undefined; asset = undefined;
+  if (!hasCanvas()) setView(narrow.matches ? "canvas" : "split");
+  spotBack = { ...desk.cam };
+  aside = "template";
+  if (narrow.matches) sheetOpen = undefined;
+  draw();
+  requestAnimationFrame(fitAll);
+}
 /** キャンバスを描く。動かしている途中と、キャンバスの上で文字を直している途中は、そのままにする */
 function drawCanvas(): void {
   if (dragging() || inline || $("work").hidden || !hasCanvas()) return;
+  if (rawNow()) return drawRaw();
   const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#world [data-id]")?.dataset.id;
   cards = makeCards();
   const both = comparing && hasOriginal(plan), after = Math.max(0, ...cards.map((c) => c.leaf.height));
@@ -877,10 +920,11 @@ function drawCard(c: Card): HTMLElement {
       at(lid, { x: 0, y: 0, width: c.box.width, height: edit.high }); el.append(lid);
     }
     el.append(overlay(edit.view, {
-      now, flagged: result?.kit.lost ?? [], height: edit.high, choose: (id) => choose(id), edit: write,
+      now, also: marked().slice(1), mates: (id) => mates(plan.parts, id), toggle: toggleMark, flagged: result?.kit.lost ?? [], height: edit.high, edit: write,
+      choose: (id) => { const all = mates(plan.parts, id), on = marked(); return on.length > 1 && on.includes(id) ? choose(id) : choose(id, false, all.filter((x) => x !== id)); }, // グループは、まとめて選ぶ。もう一度押すと、その1つだけ
       part: (id) => plan.parts.find((p) => p.id === id) ?? lift(form, plan, id),
       moving: (b) => { moving = { ...b, x: b.x + c.box.x, y: b.y + c.box.y }; drawRulers(); },
-      move: (id, b) => { moving = undefined; Object.assign(partOf(id), b); changed(true); },
+      move: (list) => { moving = undefined; const ps = list.map(([id, b]) => Object.assign(partOf(id), b) as Part); now = ps[0]!.id; also = ps.slice(1).map((p) => p.id); changed(true); },
       settled: () => { moving = undefined; drawCanvas(); },
     }));
   }
@@ -942,7 +986,7 @@ function drawRulers(): void {
   cancelAnimationFrame(asked);
   asked = requestAnimationFrame(() => {
     if (narrow.matches || $("work").hidden || !hasCanvas()) return;
-    const box = moving ?? boxOf(now), { cam } = desk, r = desk.room();
+    const on = marked().map(boxOf).filter((b) => b !== undefined), box = moving ?? (on.length > 1 ? union(on) : boxOf(now)), { cam } = desk, r = desk.room();
     const mid = { x: (r.x + r.width / 2 - cam.x) / cam.k, y: (r.y + r.height / 2 - cam.y) / cam.k };
     const far = (c: Card) => Math.max(c.box.x - mid.x, mid.x - c.box.x - c.box.width, 0) + Math.max(c.box.y - mid.y, mid.y - c.box.y - c.box.height, 0);
     const c = (box && cards.find((c) => box.x >= c.box.x - 1 && box.x <= c.box.x + c.box.width && box.y >= c.box.y - 1 && box.y <= c.box.y + c.box.height)) ?? [...cards].sort((a, b) => far(a) - far(b))[0];
@@ -955,10 +999,10 @@ function drawRulers(): void {
 // ---- 選ぶ、動かす、足す
 
 /** show を付けると、キャンバスの見えるところへ動かす。一覧から選んだときに使う */
-function choose(id: Picked, show = false): void {
+function choose(id: Picked, show = false, more: readonly string[] = []): void {
   if (show && sectionOf(id) !== undefined && sectionOf(id) !== sectionOf(now)) nth = 0;
   if (show && isZone(id) && id !== now) { const list = zones().filter((x) => x.id === id); anchor = (list.find(({ c }) => c.from?.at === nth) ?? list[0])?.key ?? ""; }
-  now = id; aside = undefined; menu(false);
+  now = id; also = [...more]; aside = undefined; menu(false);
   if (pick) endPick();
   if (id?.startsWith("sheet:")) comparing = true;
   if (show && !hasCanvas()) setView(narrow.matches ? "canvas" : "split");
@@ -976,6 +1020,60 @@ function partOf(id: string): Part {
   return p;
 }
 const isPart = (id: Picked): id is string => id !== undefined && (plan.parts.some((p) => p.id === id) || /^\d+\//.test(id));
+/** 選んでいるパーツの id。2つ以上のこともある */
+const marked = (): string[] => (isPart(now) ? [now, ...also.filter((id) => id !== now && isPart(id) && sheetOf(plan, id) === sheetOf(plan, now!))] : []);
+/** 選んでいるものを、どれも直せるパーツにして返す */
+function take_(): Part[] {
+  const ps = marked().map(partOf);
+  now = ps[0]?.id ?? now; also = ps.slice(1).map((p) => p.id);
+  return ps;
+}
+/** 選んでいるものに足す、外す。グループは、まとめて */
+function toggleMark(id: string): void {
+  const on = marked(), all = mates(plan.parts, id);
+  if (!on.length || sheetOf(plan, id) !== sheetOf(plan, on[0]!)) return choose(id, false, all.filter((x) => x !== id));
+  const [first, ...rest] = on.includes(id) ? on.filter((x) => !all.includes(x)) : [...on, ...all];
+  choose(first ?? pickOfSheet(plan, sheetOf(plan, id)) ?? "cover", false, rest);
+}
+/** いま直しているシート。パーツか、表紙か、枠を選んでいるとき */
+function sheetNow(): number {
+  if (isPart(now)) return sheetOf(plan, now);
+  const id = now as string | undefined;
+  return id === "frame" || id?.startsWith("bars:") ? frameFor(plan, id === "frame" ? undefined : id.slice(5))?.sheet ?? -1 : plan.cover;
+}
+/** そのシートで選べるパーツを、囲みの中にあるものだけ選ぶ。囲みがなければ、全部 */
+function within_(edit: NonNullable<Card["edit"]>, box?: Box): string[] {
+  const ids = edit.view.spots.filter(({ box: b }) => !box || (b.x < box.x + box.width && b.x + b.width > box.x && b.y < box.y + box.height && b.y + b.height > box.y))
+    .filter(({ box: b, hollow }) => !box || !hollow || (b.x >= box.x && b.y >= box.y && b.x + b.width <= box.x + box.width && b.y + b.height <= box.y + box.height)).map((s) => s.id); // 囲み線だけのものは、全体が入ったときだけ選ぶ
+  return [...new Set(ids.flatMap((id) => mates(plan.parts, id)))];
+}
+/** すぐ下に、同じものを置く */
+function copyMarked(): void {
+  const on = marked(), list = on.map((id) => plan.parts.find((p) => p.id === id) ?? lift(form, plan, id)).filter((p) => p !== undefined);
+  if (!list.length) return;
+  const g = api.ground(list[0]!.sheet), step = gridStep(g.sheet), next = cloned(list, partId), { dx, dy } = shifted(next, step.x, union(next).height, g.width, g.height);
+  for (const p of next) { p.x += dx; p.y += dy; }
+  plan.parts.push(...next);
+  choose(next[0]!.id, false, next.slice(1).map((p) => p.id)); changed(true);
+}
+function group(on: boolean): void {
+  const ps = take_(), id = partId();
+  for (const p of ps) if (on) p.group = id; else delete p.group;
+  changed(true);
+}
+function stack(to: "front" | "back"): void {
+  const ids = take_().map((p) => p.id), under = (p: Part) => p.kind === "text" && Boolean(p.back); // 背景色は、いつもいちばん下
+  plan.parts = [...plan.parts.filter(under), ...restack(plan.parts.filter((p) => !under(p)), ids, to)];
+  changed(true);
+}
+function removeAll(): void {
+  const ids = marked(), sheet = sheetOf(plan, ids[0]!);
+  for (const id of ids) if (!plan.parts.some((p) => p.id === id)) plan.gone.push(id);
+  plan.parts = plan.parts.filter((p) => !ids.includes(p.id));
+  now = pickOfSheet(plan, sheet) ?? "cover"; also = [];
+  changed(true);
+  canvas.focus({ preventScroll: true });
+}
 function remove(id: string): void {
   const i = plan.parts.findIndex((p) => p.id === id), sheet = sheetOf(plan, id);
   if (i >= 0) plan.parts.splice(i, 1); else plan.gone.push(id);
@@ -1055,11 +1153,13 @@ image.addEventListener("change", () => {
 const TOOLS: [Adding, string, string, Icon, string][] = [
   ["text", "テキスト", "固定のテキスト", "text", "T"], ["key", "変数", "題名や日付など、文書ごとに変わる値", "key", "K"], ["image", "ロゴ", "画像のファイル", "image", "I"],
   ["stamps", "押印欄", "承認、審査など", "stamps", "S"], ["box", "四角", "枠や色の帯", "box", "R"], ["line", "線", "区切り線", "line", "L"],
+  ["paint", "ペイント", "マス目を1つずつ塗る", "paint", "B"],
 ];
 /** ツールを持つ。指で使うときと画像は、空いた所にすぐ置く */
 function hold(kind: Adding | undefined): void {
   inline?.done();
   kitOpen = false;
+  if (aside === "template") { aside = undefined; draw(); }
   if (kind && !cards.some((c) => c.edit)) { say("表紙か、ヘッダーフッターの枠を追加すると、パーツを配置できます"); kind = undefined; }
   tool = undefined;
   if (kind === "image" || (kind && (narrow.matches || matchMedia("(pointer: coarse)").matches))) place(kind);
@@ -1069,7 +1169,7 @@ function hold(kind: Adding | undefined): void {
 type Blank<T> = T extends Part ? Omit<T, "id" | "sheet" | keyof Box> : never;
 /** パーツを置く。場所を決めていなければ、空いた所を探す */
 function place(kind: Adding, where?: { card: Card; box: Box; drawn: boolean }): void {
-  const id = now as string | undefined, sheet = isPart(now) ? sheetOf(plan, now) : id === "frame" || id?.startsWith("bars:") ? frameFor(plan, id === "frame" ? undefined : id.slice(5))?.sheet ?? -1 : plan.cover;
+  const sheet = sheetNow();
   const card = where?.card ?? cards.find((c) => c.edit?.index === sheet) ?? cards.find((c) => c.edit);
   if (!card) return;
   const { view, index, high } = card.edit!, step = gridStep(view.sheet), snap = snapper(view.sheet);
@@ -1093,9 +1193,62 @@ function place(kind: Adding, where?: { card: Card; box: Box; drawn: boolean }): 
   const taken = placeholders(form, plan), key = ["title", "document_id", "version", "date", "author", ...KEYS.map((k) => k.key)].find((k) => !taken.includes(k)) ?? "title";
   put({ ...plainText, text: `{{${key}}}`, border: framed("box", edge), label: { text: labelOf(key), width: Math.min(100, (where?.drawn ? where.box.width : 300) / 2), font: { size: 9, color: look.table.headColor }, fill: look.table.headFill } }, 300, 40);
 }
+// マス目ペイント。なぞったセルを塗る
+canvas.addEventListener("pointerdown", (e) => {
+  if (tool !== "paint" || e.button || desk.hand || (e.target as Element).closest(".over")) return;
+  const q = desk.at(e), card = cards.find(({ box: b, edit }) => edit && q.x >= b.x && q.x <= b.x + b.width && q.y >= b.y && q.y <= b.y + edit.high);
+  e.preventDefault(); e.stopPropagation();
+  if (!card) return;
+  const { view, index, high } = card.edit!, s = view.sheet, xs = starts(s.colPx), ys = starts(s.rowPx);
+  const here = isPart(now) ? plan.parts.find((p): p is TextPart => p.id === now && p.kind === "text" && Boolean(p.paint) && p.sheet === index) : undefined;
+  const p: TextPart = here ?? { kind: "text", id: partId(), sheet: index, x: 0, y: 0, width: 0, height: 0, text: "", font: {}, h: "left", v: "center", fill: null, border: {}, paint: [] };
+  const at = (m: PointerEvent) => { const a = desk.at(m); return { x: a.x - card.box.x, y: a.y - card.box.y }; };
+  const stroke = (x: number, y: number) => {
+    const c = xs.findLastIndex((v) => v <= x), r = ys.findLastIndex((v) => v <= y), from = Math.floor((brush.size - 1) / 2), list = [];
+    for (let i = 0; i < brush.size; i++) for (let j = 0; j < brush.size; j++) { const [cc, rr] = [c - from + i, r - from + j]; if (cc >= 0 && rr >= 0 && cc < s.colPx.length && rr < s.rowPx.length && ys[rr + 1]! <= high) list.push({ x: xs[cc]!, y: ys[rr]!, w: s.colPx[cc]!, h: s.rowPx[rr]! }); }
+    if (list.length) dab(p, list);
+  };
+  let last = at(e);
+  const go = (to: { x: number; y: number }) => { const n = Math.max(1, Math.ceil(Math.hypot(to.x - last.x, to.y - last.y) / 8)); for (let i = 1; i <= n; i++) stroke(last.x + ((to.x - last.x) * i) / n, last.y + ((to.y - last.y) * i) / n); last = to; if (p.paint!.length) view.redraw(p); };
+  go(last);
+  const move = (m: PointerEvent) => go(at(m));
+  const end = () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    const eat = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+    addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => { removeEventListener("click", eat, { capture: true }); if (!p.paint!.length) return; if (!here) { plan.parts.push(p); record(true); later(); } else changed(true); choose(p.id); tool = "paint"; drawTools(); drawBanner(); drawSide(); });
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+}, true);
+// Shift を押しながらのドラッグで、囲んだパーツを選ぶ
+canvas.addEventListener("pointerdown", (e) => {
+  if (tool || !e.shiftKey || e.button || narrow.matches || desk.hand || rawNow() || (e.target as Element).closest(".over, .spot, textarea")) return;
+  const from = desk.at(e), band = h("div", { className: "band" });
+  let box: Box | undefined;
+  const move = (m: PointerEvent) => {
+    if (!box && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return;
+    const to = desk.at(m);
+    box = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
+    Object.assign(band.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+    if (!band.isConnected) world.append(band);
+  };
+  const end = (m: PointerEvent) => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    band.remove();
+    if (!box || m.type !== "pointerup") return;
+    const eat = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+    addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", eat, { capture: true }));
+    const sheet = sheetNow(), hits = cards.filter((c) => c.edit && (c.key === "cover" || c.key.startsWith("frame:")))
+      .map((c) => ({ c, ids: within_(c.edit!, { ...box!, x: box!.x - c.box.x, y: box!.y - c.box.y }) })).filter((x) => x.ids.length);
+    const best = hits.find((x) => x.c.edit!.index === sheet) ?? hits[0]; // 2枚にまたがったら、いま直しているほう
+    if (best) choose(best.ids[0], false, best.ids.slice(1));
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+}, true);
 // ツールを持っている間は、押した所かドラッグした範囲に置く
 canvas.addEventListener("pointerdown", (e) => {
-  if (!tool || e.button || desk.hand || (e.target as Element).closest(".over")) return;
+  if (!tool || tool === "paint" || e.button || desk.hand || (e.target as Element).closest(".over")) return;
   e.preventDefault(); e.stopPropagation();
   const kind = tool, p = desk.at(e), card = cards.find(({ box: b, edit }) => edit && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + edit.high);
   if (!card) { say("パーツは、表紙か、ヘッダーフッターの枠に配置できます"); return; }
@@ -1123,7 +1276,7 @@ canvas.addEventListener("pointerdown", (e) => {
 // 紙の何もない所ではそのページを、紙の外では全体を選ぶ
 canvas.addEventListener("click", (e) => {
   const t = e.target as Element;
-  if (t.closest("button, textarea, .over, .lid")) return;
+  if (rawNow() || t.closest("button, textarea, .over, .lid")) return;
   const key = t.closest<HTMLElement>(".card")?.dataset.key;
   const c = cards.find((c) => c.key === key);
   if (c?.from) nth = c.from.at;
@@ -1135,7 +1288,10 @@ canvas.addEventListener("click", (e) => {
 const api: Desk = {
   get form() { return form; }, get plan() { return plan; }, get result() { return result; }, get now() { return now; }, get comparing() { return comparing; }, get aside() { return aside; }, get post() { return post; },
   get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get asset() { return asset; }, get images() { return images; }, get text() { return text(); }, get former() { return before && (before.own ?? ""); },
-  changed, remove, finished, toInfo,
+  changed, remove, finished, toInfo, copy: copyMarked, group, stack, removeAll, take: take_,
+  get chosen() { return marked().map((id) => plan.parts.find((p) => p.id === id) ?? lift(form, plan, id)).filter((p) => p !== undefined); },
+  spread(axis) { const ps = take_(), g = api.ground(ps[0]!.sheet); spread(ps, axis, snapper(g.sheet)); changed(true); },
+  get painting() { return tool === "paint"; }, paint() { tool = tool === "paint" ? undefined : "paint"; drawTools(); drawBanner(); drawSide(); },
   get place() { return nth; },
   choosePlace: pickPlace,
   edit(md, said, to) {
@@ -1156,6 +1312,7 @@ const api: Desk = {
   wear(s, next) { wear(next); say(`テーマを「${s.name}」に変更しました`, "file", 8000, ["元に戻す", () => back(undo, redo)]); },
   shows: (what, name) => zones().some((x) => x.id === (name === undefined ? what : `look:${what}:${name}`)),
   choose: (id) => choose(id, !isPart(id)),
+  showRaw(i) { const c = cards.find((c) => c.key === `raw:${i}`); if (c) desk.show(whole(c), "fit"); },
   close() { aside = undefined; if (narrow.matches) sheetOpen = undefined; draw(); },
   /** 使うシートや枠の行数が変わったので、変数の見当を付け直す */
   again() {
@@ -1255,6 +1412,7 @@ function draw(): void {
   work.dataset.panel = narrow.matches || v === "canvas" || aside || (v === "split" && panelOn) ? "on" : "off";
   name.setAttribute("aria-label", doc ? "文書名" : "テーマ名"); name.title = doc ? "文書名" : "テーマ名";
   if (document.activeElement !== name) name.value = nameNow();
+  if (spotBack && aside !== "template") { desk.go(spotBack); spotBack = undefined; }
   drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide(); syncYaml(); drawEdges();
 }
 let viewed = "";
@@ -1404,12 +1562,12 @@ function drawTrouble(): void {
 }
 function drawBanner(): void {
   const box = $("banner"), name = TOOLS.find(([k]) => k === tool)?.[1];
-  const text = pick ? (pick === "table" ? "元の様式で、表の見出し行のセルを1つクリックしてください" : `元の様式から、見出し${pick[1]}の参照元にするテキストをクリックしてください`) : tool ? `${name}の配置先をクリックするか、ドラッグしてください` : "";
+  const text = rawNow() ? "template.xlsx の中身を表示しています（表示のみ）" : pick ? (pick === "table" ? "元の様式で、表の見出し行のセルを1つクリックしてください" : `元の様式から、見出し${pick[1]}の参照元にするテキストをクリックしてください`) : tool ? `${tool === "paint" ? "塗りたいマス目をなぞってください" : `${name}の配置先をクリックするか、ドラッグしてください`}` : "";
   box.hidden = !text;
   canvas.classList.toggle("is-placing", Boolean(tool));
   if (box.dataset.text === text) return;
   box.dataset.text = text;
-  box.replaceChildren(h("p", {}, text), h("button", { type: "button", className: "button", onclick: () => stop() }, "キャンセル"));
+  box.replaceChildren(h("p", {}, text), h("button", { type: "button", className: "button", onclick: () => (aside === "template" ? api.close() : stop()) }, aside === "template" ? "編集に戻る" : "キャンセル"));
 }
 /** 置くのと、参照元を選ぶのをやめる */
 function stop(): void { const back = Boolean(pick); tool = undefined; endPick(); draw(); if (back) requestAnimationFrame(() => reveal(now)); }
@@ -1422,13 +1580,13 @@ function endPick(): void { if (pick) comparing = compared; pick = undefined; }
 const foldOf = (id: string): string => (id === "frame" ? "default" : id === "bars:cover" ? "cover" : pickOf(id.slice(5)));
 function drawTree(): void {
   const tree = $("tree"), top = tree.scrollTop, open = new Set([...tree.querySelectorAll<HTMLElement>("details[open]")].map((d) => d.dataset.name)), held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tree [data-go]")?.dataset.go;
-  const lost = result?.kit.lost ?? [];
-  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false; now?: boolean; go?: () => void } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", (over.now ?? (!aside && now === id)) && "is-now"].filter(Boolean).join(" ") },
-    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": (over.now ?? (!aside && now === id)) ? "true" : undefined, onclick: over.go ?? (() => choose(id, true)) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
+  const lost = result?.kit.lost ?? [], ons = new Set<Picked>(marked().length > 1 ? marked() : [now]);
+  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false; now?: boolean; go?: () => void } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", (over.now ?? (!aside && ons.has(id))) && "is-now"].filter(Boolean).join(" ") },
+    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": (over.now ?? (!aside && ons.has(id))) ? "true" : undefined, onclick: over.go ?? ((e: MouseEvent) => (isPart(id) && (e.shiftKey || e.metaKey || e.ctrlKey) ? toggleMark(id) : choose(id, true))) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
   const inside = (sheet: number): HTMLElement[] => {
     const list = (id: string, box: Box, el: HTMLElement) => ({ id, box, el });
     const spots = new Map(cards.find((c) => c.edit?.index === sheet)?.edit?.view.spots.map((s) => [s.id, s.box]) ?? []);
-    const own = plan.parts.filter((p) => p.sheet === sheet).map((p) => list(p.id, p, row(p.id, partName(p), p.kind === "image" ? "image" : p.kind === "stamps" ? "stamps" : !p.text.trim() ? "box" : used(p.text).length ? "key" : "text", { deep: true, note: lost.includes(p.id) ? "範囲外" : undefined })));
+    const own = plan.parts.filter((p) => p.sheet === sheet && !(p.kind === "text" && p.back)).map((p) => list(p.id, p, row(p.id, partName(p), p.kind === "image" ? "image" : p.kind === "stamps" ? "stamps" : !p.text.trim() ? "box" : used(p.text).length ? "key" : "text", { deep: true, note: lost.includes(p.id) ? "範囲外" : p.group ? "グループ" : undefined })));
     const all = plan.base ? [] : items(form, plan, sheet), set = (i: Item) => plan.texts[i.id] !== undefined || used(i.text).length > 0;
     const it = (i: Item) => { const keys = used(plan.texts[i.id] ?? i.text).map(labelOf).join("・"); return list(i.id, spots.get(i.id) ?? { x: 0, y: 0, width: 0, height: 0 }, row(i.id, keys || (i.picture !== undefined ? "画像" : (plan.texts[i.id] ?? i.text).replace(/\s+/g, " ") || "空のセル"), i.picture !== undefined ? "image" : keys ? "key" : "text", { deep: true })); };
     const order = (l: ReturnType<typeof list>[]) => l.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x).map((x) => x.el);
@@ -1469,7 +1627,7 @@ function drawTree(): void {
   const keys = ["cover", "history", "toc", "default", ...names.map((n) => `section:${n}`)], some = keys.some((k) => unfolded.has(k));
   const all = h("button", { type: "button", className: "all", "data-go": "fold-all", onclick: () => { for (const k of keys) unfold(k, !some); drawTree(); } }, some ? "すべて閉じる" : "すべて開く");
   tree.replaceChildren(
-    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }), row("yaml", "YAML", "code", { note: "theme.yaml", now: aside === "yaml", go: openYaml }),
+    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }), row("yaml", "YAML", "code", { note: "theme.yaml", now: aside === "yaml", go: openYaml }), row("template", "Excel テンプレート", "grid", { note: TEMPLATE, now: aside === "template", go: openRaw }), row("sample", "サンプル原稿", "list", { note: "sample.md", now: aside === "sample", go: () => show("sample") }),
       ...foldable("assets", "アセット", "image", { note: pics.length ? `${pics.length}` : "なし", now: aside === "assets" && asset === undefined, go: () => (aside === "assets" && asset !== undefined ? showAsset() : show("assets")) }, pics.map(({ name, note, el, part }) => {
         const is = part ? !aside && now === part : aside === "assets" && asset === name;
         return h("li", { className: `is-deep is-asset${is ? " is-now" : ""}` }, h("button", { type: "button", className: "go", title: name, "data-go": `asset/${part ?? name}`, onclick: () => (part ? choose(part, true) : showAsset(name)) }, h("i", {}, el ?? icon("image")), h("span", {}, name), note && h("em", {}, note)));
@@ -1565,7 +1723,13 @@ addEventListener("keydown", (e) => {
   if (typing(e)) return;
   if (mod && key === "z") { e.preventDefault(); return e.shiftKey ? back(redo, undo) : back(undo, redo); }
   if (mod && key === "y") { e.preventDefault(); return back(redo, undo); }
-  if (mod && key === "d" && isPart(now)) { e.preventDefault(); const p = plan.parts.find((p) => p.id === now) ?? lift(form, plan, now); if (p) duplicate(api, p); return; }
+  if (mod && key === "d" && isPart(now)) { e.preventDefault(); return copyMarked(); }
+  if (mod && key === "g" && isPart(now)) { e.preventDefault(); if (e.shiftKey || marked().length > 1) group(!e.shiftKey); return; }
+  if (mod && key === "a" && (t === document.body || t.closest("#canvas"))) {
+    const sheet = sheetNow(), edit = cards.find((c) => c.edit?.index === sheet)?.edit, ids = edit ? within_(edit) : [];
+    if (ids.length) { e.preventDefault(); choose(ids[0], false, ids.slice(1)); }
+    return;
+  }
   if (mod && (key === "0" || key === "=" || key === "+" || key === ";" || key === "-")) { e.preventDefault(); return void desk.zoom(key === "0" ? 1 : key === "-" ? desk.cam.k / 1.25 : desk.cam.k * 1.25); }
   if (mod) return;
   const free = t === document.body || t.closest("#canvas, #tree, #tools");
@@ -1580,12 +1744,16 @@ addEventListener("keydown", (e) => {
   if (key === "Enter" && tool) { e.preventDefault(); const kind = tool; hold(undefined); return place(kind); }
   if (!isPart(now)) return;
   if (key === "Enter" && !t.closest("#tree, #tools")) { e.preventDefault(); return write(now); }
-  if (key === "Delete" || key === "Backspace") { e.preventDefault(); return remove(now); }
+  if (key === "Delete" || key === "Backspace") { e.preventDefault(); return removeAll(); }
   const way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const)[key as "ArrowLeft"];
   const at = way && cards.find((c) => c.edit?.view.spots.some((s) => s.id === now))?.edit, spot = at?.view.spots.find((s) => s.id === now);
   if (!way || !at || !spot) return;
   e.preventDefault();
-  Object.assign(partOf(now), nudged(at.view, spot, way, e.altKey, e.shiftKey ? 5 : 1, at.high));
+  const on = marked();
+  if (on.length > 1) {
+    const step = gridStep(at.view.sheet), n = e.shiftKey ? 5 : 1, ps = take_(), { dx, dy } = shifted(ps, way[0] * step.x * n, way[1] * step.y * n, at.view.width, at.high);
+    for (const p of ps) { p.x += dx; p.y += dy; }
+  } else Object.assign(partOf(now), nudged(at.view, spot, way, e.altKey, e.shiftKey ? 5 : 1, at.high));
   record(false); later(); draw(); reveal(now);
 });
 const letGo = () => { desk.hand = false; canvas.classList.remove("is-hand"); };

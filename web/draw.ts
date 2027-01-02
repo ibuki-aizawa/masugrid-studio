@@ -31,6 +31,8 @@ export function shape(x: Shape, font = ""): HTMLElement {
     Object.assign(el.style, { width: `${x.width + 1}px`, height: `${x.height + 1}px`, padding: x.text ? "0 2px" : "0", lineHeight: "1.25" });
     for (const side of ["left", "top", "right", "bottom"] as const) { const e = x.border[side]; if (e) el.style.setProperty(`border-${side}`, `${LINE[e.line as keyof typeof LINE] ?? "1px solid"} #${e.color}`); }
   }
+  const t = el.firstElementChild as HTMLElement | null;
+  if (t) Object.assign(t.style, { fontStyle: x.font.italic ? "italic" : "", textDecoration: [x.font.strike && "line-through", x.font.underline && "underline"].filter(Boolean).join(" "), paddingLeft: x.indent ? `${x.indent * 10}px` : "" });
   if (x.rotation === 255) (el.firstElementChild as HTMLElement | null)?.style.setProperty("writing-mode", "vertical-rl");
   return el;
 }

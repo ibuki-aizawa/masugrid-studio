@@ -8,7 +8,7 @@ import { givenOf, itemId, rowsIn, type Plan } from "./guess.ts";
 import { isMap, patch, type Json } from "./patch.ts";
 import { KEYS, exampleOf, labelOf, used } from "./keys.ts";
 import { current, expand, layered, pagePx } from "./parts.ts";
-import { at, cellText, common, edges, gridColumns, isEven, isWatermark, MARGINS, PAPERS, starts, sum, type Form, type FormSheet, type Range, type Shape } from "./read.ts";
+import { at, cellText, common, edges, gridColumns, isEven, isWatermark, MARGINS, PAPERS, sidesOf, starts, sum, type Form, type FormSheet, type Range, type Shape } from "./read.ts";
 
 export interface Kit {
   template: Uint8Array; theme: string; sample: string;
@@ -127,10 +127,8 @@ function bodySheet(form: Form, plan: Plan, notes: string[], gone: string[], name
   w.rowPx = [...w.rowPx, ...Array.from({ length: rowsBelow }, () => px)];
   w.cells.set(`${frame},${left}`, { value: "{{body}}", style: { font: { name: plan.look.font, size: plan.look.size, color: plan.look.color }, v: "center" } });
   w.merges.push({ row: frame, col: left, rows: 1, cols: width });
-  // 本文の外枠。左右と下の線は、{{body}} の行と最後の行から読まれる
-  const probe = Math.min(s.rowPx.length - 1, frame + 1);
-  const sideL = edges(s, { row: probe, col: 0, rows: 1, cols: 1 }).left, sideR = edges(s, { row: probe, col: s.colPx.length - 1, rows: 1, cols: 1 }).right;
-  const bottom = s.rowPx.length > frame + 5 ? edges(s, { row: s.rowPx.length - 1, col: 0, rows: 1, cols: 1 }).bottom : undefined;
+  // 本文の枠線。左右と下の線は、{{body}} の行と最後の行から読まれる
+  const { left: sideL, right: sideR, bottom } = plan.sides?.[plan.body] ?? sidesOf(s, frame);
   for (let r = frame; r < frame + rowsBelow; r++) {
     if (sideL) line(w.cells, r, 0, { left: sideL });
     if (sideR) line(w.cells, r, cols - 1, { right: sideR });
@@ -277,8 +275,19 @@ function putShape(w: Work, { x, text }: Placed, sheet: string, notes: string[]):
   }
   const box: Border = x.border ?? (e ? { left: e, top: e, right: e, bottom: e } : {});
   if (!text) { // 文字のない四角は、中のセルを残して外周だけ引く
-    for (let c = r.col; c < r.col + r.cols; c++) { if (box.top) line(w.cells, r.row, c, { top: box.top }); if (box.bottom) line(w.cells, r.row + r.rows - 1, c, { bottom: box.bottom }); }
-    for (let y = r.row; y < r.row + r.rows; y++) { if (box.left) line(w.cells, y, r.col, { left: box.left }); if (box.right) line(w.cells, y, r.col + r.cols - 1, { right: box.right }); }
+    const put = (row: number, col: number, d: "left" | "top" | "right" | "bottom") => {
+      if (!box[d]) return;
+      const [r0, c0] = [row + (d === "bottom" ? 1 : 0), col + (d === "right" ? 1 : 0)], flat = d === "top" || d === "bottom"; // 境目の位置
+      if (x.soft) {
+        const fills = (flat ? [[r0 - 1, col], [r0, col]] : [[row, c0 - 1], [row, c0]]).map(([y, c]) => w.cells.get(`${y},${c}`)?.style.fill);
+        if (fills[0] && fills[1]) return; // 上に重なる塗りの中には線を出さない
+        if (edges(w, { row, col, rows: 1, cols: 1 })[d]) return;
+        if (w.merges.some((m) => (flat ? r0 > m.row && r0 < m.row + m.rows && col >= m.col && col < m.col + m.cols : c0 > m.col && c0 < m.col + m.cols && row >= m.row && row < m.row + m.rows))) return;
+      }
+      line(w.cells, row, col, { [d]: box[d] });
+    };
+    for (let c = r.col; c < r.col + r.cols; c++) { put(r.row, c, "top"); put(r.row + r.rows - 1, c, "bottom"); }
+    for (let y = r.row; y < r.row + r.rows; y++) { put(y, r.col, "left"); put(y, r.col + r.cols - 1, "right"); }
     if (x.fill) for (let y = 0; y < r.rows; y++) for (let c = 0; c < r.cols; c++) {
       const k = `${r.row + y},${r.col + c}`, old = w.cells.get(k);
       w.cells.set(k, { value: old?.value, style: { ...old?.style, fill: old?.style.fill ?? x.fill } });
@@ -287,7 +296,7 @@ function putShape(w: Work, { x, text }: Placed, sheet: string, notes: string[]):
   }
   // 下にあるセルの塗りと、外周の罫線は残す。文字のところだけ白く抜けないようにする
   const under = edges(w, r), fill = x.fill ?? w.cells.get(`${r.row},${r.col}`)?.style.fill;
-  paint(w.cells, r, { font: x.font, fill, h: x.h, v: x.v, wrap: true, rotation: x.rotation }, { left: box.left ?? under.left, top: box.top ?? under.top, right: box.right ?? under.right, bottom: box.bottom ?? under.bottom });
+  paint(w.cells, r, { font: x.font, fill, h: x.h, v: x.v, wrap: true, rotation: x.rotation, ...(x.indent ? { indent: x.indent } : {}) }, { left: box.left ?? under.left, top: box.top ?? under.top, right: box.right ?? under.right, bottom: box.bottom ?? under.bottom });
   w.cells.set(`${r.row},${r.col}`, { value: text, style: w.cells.get(`${r.row},${r.col}`)!.style });
   if (r.rows > 1 || r.cols > 1) w.merges.push(r);
   return true;

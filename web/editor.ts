@@ -1,5 +1,6 @@
 // キャンバスの上で、パーツを選び、動かし、大きさを変える。マウス、指、キーボードのどれでも使える。
 import { labelOf } from "../src/keys.ts";
+import { shifted, union } from "../src/arrange.ts";
 import { clamp, snapper, type Box, type Part } from "../src/parts.ts";
 import { gridStep } from "../src/read.ts";
 import type { Composed, Spot } from "./compose.ts";
@@ -7,16 +8,22 @@ import { h } from "./dom.ts";
 
 interface Actions {
   now: string | undefined; flagged: string[];
+  /** now と一緒に選んでいるもの */
+  also: readonly string[];
+  /** そのパーツと同じグループのもの。自身も入る */
+  mates(id: string): readonly string[];
   /** パーツを動かせる高さ。ヘッダーフッターでは、枠の下まで */
   height: number;
   choose(id: string): void;
+  /** 選んでいるものに足す。もう選んでいれば外す */
+  toggle(id: string): void;
   /** キャンバスの上で、文字を直し始める */
   edit(id: string): void;
   /** 動かしている途中の見た目に使うパーツ。様式にもとからあるものは、写しを作って返す */
   part(id: string): Part | undefined;
   /** 動かしている途中の場所 */
   moving(box: Box): void;
-  move(id: string, box: Box): void;
+  move(list: readonly (readonly [string, Box])[]): void;
   /** 動かし終えたか、やめた */
   settled(): void;
 }
@@ -59,11 +66,11 @@ function moved(view: Composed, spot: Spot, dx: number, dy: number, dir: Dir | un
 }
 
 function button(view: Composed, layer: HTMLElement, spot: Spot, act: Actions): HTMLElement {
-  const now = spot.id === act.now, snap = snapper(view.sheet);
+  const main = spot.id === act.now, one = act.also.length === 0, now = main && one, on = main || act.also.includes(spot.id), snap = snapper(view.sheet);
   const size = now && h("em", { className: "size", "aria-hidden": "true" }, sizeText(view, spot.box));
   const el = h("button", {
-    type: "button", "data-id": spot.id, "aria-pressed": String(now),
-    className: ["spot", spot.part && "is-part", spot.set && "is-set", spot.hollow && "is-hollow", now && "is-now", act.flagged.includes(spot.id) && "is-lost"].filter(Boolean).join(" "),
+    type: "button", "data-id": spot.id, "aria-pressed": String(on),
+    className: ["spot", spot.part && "is-part", spot.set && "is-set", spot.hollow && "is-hollow", on && "is-now", on && !one && "is-many", act.flagged.includes(spot.id) && "is-lost"].filter(Boolean).join(" "),
     "aria-label": `${spot.name}${spot.keys.length ? `。変数: ${spot.keys.map(labelOf).join("、")}` : ""}`,
   }, spot.hollow && ["left", "top", "right", "bottom"].map((side) => h("i", { className: `rim rim-${side}` })),
     spot.keys.length > 0 && h("b", {}, spot.keys.map(labelOf).join("・")), size,
@@ -74,6 +81,7 @@ function button(view: Composed, layer: HTMLElement, spot: Spot, act: Actions): H
   let suppress = false;
   el.addEventListener("click", (e) => {
     if (suppress) { suppress = false; return; }
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return act.toggle(spot.id);
     if (!now || !e.detail) return act.choose(spot.id);
     // 選んである枠の中をもう一度押したら、下にあるものを選ぶ
     const under = spot.hollow && document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest<HTMLElement>(".spot")).find((x) => x && x !== el && layer.contains(x));
@@ -81,21 +89,28 @@ function button(view: Composed, layer: HTMLElement, spot: Spot, act: Actions): H
   });
   el.addEventListener("dblclick", () => act.edit(spot.id));
   el.addEventListener("pointerdown", (e) => {
-    if (e.button || !e.isPrimary || (e.pointerType !== "mouse" && !now)) return; // 指では、選んでから動かす。選ぶ前はキャンバスを送れるようにする
+    if (e.button || !e.isPrimary || (e.pointerType !== "mouse" && !on)) return; // 指では、選んでから動かす。選ぶ前はキャンバスを送れるようにする
     const dir = DIRS[(e.target as Element).closest<HTMLElement>(".grip")?.dataset.dir as keyof typeof DIRS] as Dir | undefined;
     const k = layer.getBoundingClientRect().width / view.width, from = { x: e.clientX, y: e.clientY };
-    let box: Box | undefined, ghost: Part | undefined;
+    const ids = dir ? [spot.id] : on ? [act.now!, ...act.also] : act.mates(spot.id), rest = ids.filter((id) => id !== spot.id).flatMap((id) => { const s = view.spots.find((s) => s.id === id), x = layer.querySelector<HTMLElement>(`.spot[data-id="${CSS.escape(id)}"]`); return s && x ? [{ id, box: s.box, el: x }] : []; });
+    let box: Box | undefined, ghosts: (readonly [Part, Box])[] = [], by = { dx: 0, dy: 0 };
     suppress = false;
     const move = (m: PointerEvent) => {
       if (m.pointerId !== e.pointerId) return;
       const [dx, dy] = [m.clientX - from.x, m.clientY - from.y];
       if (!box && Math.hypot(dx, dy) < 4) return;
-      if (!box) { live = true; ghost = act.part(spot.id); el.classList.add("is-live"); layer.classList.add("is-live"); }
+      if (!box) { live = true; ghosts = [spot, ...rest].flatMap((s) => { const p = act.part(s.id); return p ? [[p, s.box] as const] : []; }); for (const x of [el, ...rest.map((s) => s.el)]) x.classList.add("is-live"); layer.classList.add("is-live"); }
       box = moved(view, spot, dx / k, dy / k, dir, act.height, snap);
+      if (rest.length) { // 並びを崩さずに、全体が紙に収まる所まで動かす
+        const u = union([spot.box, ...rest.map((s) => s.box)]);
+        by = shifted([u], snap.x(spot.box.x + dx / k) - spot.box.x, snap.y(spot.box.y + dy / k) - spot.box.y, view.width, act.height);
+        box = { ...spot.box, x: spot.box.x + by.dx, y: spot.box.y + by.dy };
+        for (const s of rest) Object.assign(s.el.style, { left: `${s.box.x + by.dx}px`, top: `${s.box.y + by.dy}px` });
+        act.moving({ ...u, x: u.x + by.dx, y: u.y + by.dy });
+      } else act.moving(box);
       show(box);
       if (size) size.textContent = sizeText(view, box);
-      act.moving(box);
-      if (ghost) { ghost = { ...ghost, ...box }; view.redraw(ghost); }
+      for (const [p, b] of ghosts) view.redraw({ ...p, ...(rest.length ? { ...b, x: b.x + by.dx, y: b.y + by.dy } : box) });
     };
     const end = (m: PointerEvent) => {
       if (m.pointerId !== e.pointerId) return;
@@ -104,7 +119,7 @@ function button(view: Composed, layer: HTMLElement, spot: Spot, act: Actions): H
       if (!box) return;
       suppress = true;
       setTimeout(() => { suppress = false; });
-      if (m.type === "pointerup") act.move(spot.id, box); else act.settled();
+      if (m.type === "pointerup") act.move([[spot.id, box], ...rest.map((s) => [s.id, { ...s.box, x: s.box.x + by.dx, y: s.box.y + by.dy }] as const)]); else act.settled();
     };
     addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });

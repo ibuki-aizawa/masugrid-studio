@@ -8,6 +8,8 @@ interface Base extends Box {
   id: string; sheet: number;
   /** インポートした様式のセルや図形を動かしたものなら、元の itemId */
   from?: string;
+  /** 同じ値のパーツは、ひとまとまりで選んで動かす */
+  group?: string;
 }
 /** 文字、変数、文字のない四角や線 */
 export interface TextPart extends Base {
@@ -16,6 +18,34 @@ export interface TextPart extends Base {
   label?: { text: string; width: number; font: Font; fill: string | null };
   font: Font; h: NonNullable<Style["h"]>; v: NonNullable<Style["v"]>; rotation?: number;
   fill: string | null; border: Border;
+  indent?: number;
+  /** 同じものを並べる。w と h は1つの大きさ、dx と dy は間隔。数は、パーツの大きさから決まる */
+  repeat?: Repeat;
+  /** マス目ペイント。位置は、パーツの左上から */
+  paint?: Dab[];
+  /** ページ全体の塗り */
+  back?: boolean;
+}
+export interface Repeat { w: number; h: number; dx: number; dy: number; serial?: boolean; outer?: { left?: Edge | null; top?: Edge | null; right?: Edge | null; bottom?: Edge | null } }
+export interface Dab { x: number; y: number; w: number; h: number; color: string }
+/** 塗ったセルを、パーツの場所と中身にする */
+export function packed(dabs: Dab[]): Box & { paint: Dab[] } {
+  const x = Math.min(...dabs.map((d) => d.x)), y = Math.min(...dabs.map((d) => d.y));
+  return { x, y, width: Math.max(...dabs.map((d) => d.x + d.w)) - x, height: Math.max(...dabs.map((d) => d.y + d.h)) - y, paint: dabs.map((d) => ({ ...d, x: d.x - x, y: d.y - y })) };
+}
+export const countOf = (p: TextPart): { cols: number; rows: number } => { const r = p.repeat; return r ? { cols: Math.max(1, Math.floor((p.width - r.w) / r.dx + 1.01)), rows: Math.max(1, Math.floor((p.height - r.h) / r.dy + 1.01)) } : { cols: 1, rows: 1 }; };
+const serialText = (t: string, i: number) => t.replace(/\d+|[A-Z]/, (v) => (/\d/.test(v) ? String(Number(v) + i).padStart(v.length, "0") : String.fromCharCode(65 + ((v.charCodeAt(0) - 65 + i) % 26))));
+/** 繰り返しの1つずつ */
+export function copies(p: TextPart): TextPart[] {
+  const r = p.repeat;
+  if (!r) return [p];
+  const { cols, rows } = countOf(p), { repeat: _, ...one } = p, o = r.outer;
+  return Array.from({ length: cols * rows }, (_, i) => {
+    const c = i % cols, y = Math.floor(i / cols), border = { ...p.border };
+    const set = (d: "left" | "top" | "right" | "bottom", on: boolean) => { if (on && o && o[d] !== undefined) { if (o[d]) border[d] = o[d]!; else delete border[d]; } };
+    set("left", c === 0); set("right", c === cols - 1); set("top", y === 0); set("bottom", y === rows - 1);
+    return { ...one, x: p.x + c * r.dx, y: p.y + y * r.dy, width: r.w, height: r.h, border, text: r.serial ? serialText(p.text, i) : p.text };
+  });
 }
 /** 押印欄 */
 export interface StampPart extends Base { kind: "stamps"; names: string[]; dated: boolean; font: Font; fill: string | null; edge: Edge }
@@ -47,10 +77,19 @@ const plainShape = (box: Box, over: Partial<Shape>): Shape => ({ ...box, text: "
 
 export function expand(p: Part, s: FormSheet): Shape[] {
   if (p.kind === "image") return [];
+  if (p.kind === "text" && p.repeat) return copies(p).flatMap((one) => expand(one, s).map((x) => ({ ...x, soft: !x.text })));
+  if (p.kind === "text" && p.paint) {
+    const rows: Dab[] = [];
+    for (const d of [...p.paint].sort((a, b) => a.y - b.y || a.x - b.x)) { const o = rows.at(-1); if (o && o.y === d.y && o.h === d.h && o.color === d.color && o.x + o.w === d.x) o.w += d.w; else rows.push({ ...d }); }
+    const blocks: Dab[] = []; // 同じ幅で縦に続くものは、1つにする
+    for (const d of rows) { const o = blocks.find((b) => b.x === d.x && b.w === d.w && b.color === d.color && b.y + b.h === d.y); if (o) o.h += d.h; else blocks.push(d); }
+    return blocks.map((d) => plainShape({ x: p.x + d.x, y: p.y + d.y, width: d.w, height: d.h }, { fill: d.color }));
+  }
+  if (p.kind === "text" && p.back) return [plainShape({ x: 0, y: 0, width: sum(s.colPx), height: sum(s.rowPx) }, { fill: p.fill ?? undefined })];
   if (p.kind === "text") {
     const { text, font, h, v, rotation, border, label } = p, fill = p.fill ?? undefined;
     const w = label ? Math.min(label.width, p.width - 1) : 0;
-    const value = plainShape({ x: p.x + w, y: p.y, width: p.width - w, height: p.height }, { text, font, h, v, rotation, fill, border });
+    const value = plainShape({ x: p.x + w, y: p.y, width: p.width - w, height: p.height }, { text, font, h, v, rotation, fill, border, indent: p.indent });
     return label ? [plainShape({ x: p.x, y: p.y, width: w, height: p.height }, { text: label.text, font: label.font, h: label.fill ? "center" : "left", fill: label.fill ?? fill, border }), value] : [value];
   }
   const step = gridStep(s), row = Math.max(step.y, 18), border = framed("box", p.edge);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { SpecError } from "../masugrid/src/index.ts";
+import { setMode } from "../src/bands.ts";
 import { build, type Kit } from "../src/build.ts";
 import { toFile } from "../src/draft.ts";
 import { guess, hasOriginal } from "../src/guess.ts";
@@ -53,4 +54,19 @@ test("壊れたテーマの zip は、理由を付けて断る", async () => {
   await why({ "theme.yaml": all["theme.yaml"]! }, /template\.xlsx がありません/);
   await why({ ...all, "theme.yaml": strToU8("- a\n- b") }, /theme\.yaml を読み込めません/);
   await assert.rejects(openZip(strToU8("ただの文字"), begins), /zip を読み込めません/);
+});
+test("本文の枠線は、{{body}} の行に入り、エクスポートした zip から戻る。セクションだけの枠では、別に決められる", async () => {
+  const { form, plan } = await scratch(begins[0]!, "portrait"), f = frameParts(plan.look, 1, form.sheets[1]!.colPx.length), line = { line: "medium", color: "1F5FA8" } as const, thin = { line: "thin", color: "888888" } as const;
+  plan.body = 1; plan.frame = f.frame; plan.parts.push(...f.parts);
+  const plain = build(form, plan);
+  plan.sides = { 1: { left: line, right: line, bottom: line } };
+  const own = setMode(form, plan, "design", "own"), at = plan.bands!.design!.sheet!;
+  assert.deepEqual(plan.sides[at], plan.sides[1]);
+  plan.sides[at] = { left: thin, right: thin };
+  const kit = build(own, plan), again = await openZip(zipSync(files(kit)), begins), kit2 = build(again.form, again.plan);
+  assert.ok(again.plan.base);
+  assert.ok(!same(readForm(plain.template), readForm(kit.template)));
+  assert.ok(same(readForm(kit2.template), readForm(kit.template)));
+  assert.deepEqual(again.plan.sides?.[1], { left: line, right: line, bottom: line });
+  assert.deepEqual(again.plan.sides?.[again.plan.bands!.design!.sheet!], { left: thin, right: thin, bottom: undefined });
 });

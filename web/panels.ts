@@ -5,31 +5,40 @@ import { placeholders, TEMPLATE, type Kit } from "../src/build.ts";
 import type { Mode } from "../src/bands.ts";
 import { guessLeft, hasOriginal, items, type Item, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
-import { areaOf, clamp, lift, partId, type ImagePart, type Part } from "../src/parts.ts";
+import { areaOf, clamp, lift, partId, type ImagePart, type Part, type TextPart } from "../src/parts.ts";
 import { gridStep, type Form, type FormSheet } from "../src/read.ts";
 import { nameOf, onVersion, pictures } from "../src/manuscript.ts";
 import { mainColor, recolor, type Orientation, type Start } from "../src/scratch.ts";
 import { designOf, DESIGNS, labelFor, looksOf, places, setDesign, writeToc, dropSection, type Design } from "../src/sections.ts";
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
-import { band, bandFor, bandRow } from "./bands.ts";
+import { band, bandFor, bandRow, sides } from "./bands.ts";
 import { assets } from "./assets.ts";
 import { adding, designs, moves, section } from "./sections.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
 import { FONTS, keySelect, place, style, textPanel, type Ctx } from "./parts.ts";
 import { openPost } from "./post.ts";
 import { save } from "./save.ts";
+import { alignRow, many } from "./many.ts";
+import { sample, sampleOf, template } from "./template.ts";
 
 export type Sample = "h1" | "h2" | "h3" | "table";
 /** 選べるもの。パーツか様式のセルの id、デフォルトの見た目、セクション(section:名前)とその見た目(look:項目:名前)、インポートしたシート(sheet:番号)。なければ、テーマ全体 */
 export type Pick = string | undefined;
 /** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
 export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
-export type Aside = "export" | "assets" | "sections" | "yaml";
+export type Aside = "export" | "assets" | "sections" | "yaml" | "template" | "sample";
 /** 画面の様子と、直したあとにすること */
 export interface Desk {
   readonly form: Form; readonly plan: Plan; readonly result: Result | undefined;
   readonly now: Pick; readonly comparing: boolean;
+  /** 選んでいるパーツ。1つなら1つだけ。様式にもとからあるものは、写し */
+  readonly chosen: readonly Part[];
+  /** 選んでいるものを、直せるパーツにして返す */
+  take(): Part[];
+  group(on: boolean): void; copy(): void; stack(to: "front" | "back"): void; removeAll(): void; spread(axis: "x" | "y"): void;
+  /** マス目ペイントをしている途中か */
+  readonly painting: boolean; paint(): void;
   /** 右の欄に、選んでいるものの代わりに出しているもの */
   readonly aside: Aside | undefined;
   /** 変数のうち、画面で直したもの */
@@ -92,6 +101,8 @@ export interface Desk {
   /** 様式の中の実例から、見た目を写す */
   copyLook(what: Sample): void;
   close(): void;
+  /** template.xlsx の、そのシートを見せる */
+  showRaw(sheet: number): void;
   pickImage(done: (data: Picture) => void): void;
   /** パーツを置けるシートと、その高さ */
   ground(sheet: number): { sheet: FormSheet; width: number; height: number };
@@ -102,13 +113,16 @@ export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml
 
 export const part = (...kids: Kids): HTMLElement => h("div", {}, ...kids);
 export const head = (title: string, note?: string, ...kids: Kids): HTMLElement => h("div", { className: "head" }, h("div", { className: "title" }, h("h2", {}, title), ...kids), note && h("p", { className: "hint" }, note));
-const fold = (name: string, title: string, note: string | undefined, ...kids: Kids): HTMLElement =>
+/** あまり使わない項目。使っているときは、open で開いておく */
+export const fold = (name: string, title: string, note: string | undefined, ...kids: Kids): HTMLElement =>
   h("details", { "data-name": name }, h("summary", {}, h("span", {}, title, note && h("span", { className: "found" }, ` ${note}`))), ...kids);
 export const button = (label: string, onclick: () => void, className = ""): HTMLElement => h("button", { type: "button", className: `button ${className}`, onclick }, label);
 
 /** 今の選び方に合う欄 */
 export function panel(d: Desk): HTMLElement[] {
   if (d.aside === "yaml") return []; // 別の欄を、同じ所に出している
+  if (d.aside === "template") return template(d);
+  if (d.aside === "sample") return sample(d);
   if (d.aside) return d.aside === "export" ? output(d) : d.aside === "sections" ? adding(d) : assets(d);
   const { now } = d;
   if (!now) return whole(d);
@@ -117,7 +131,7 @@ export function panel(d: Desk): HTMLElement[] {
   if (now.startsWith("section:")) return section(d, now.slice(8));
   const own = /^look:(\w+):([^]*)$/.exec(now), design = { body, table, titles, h1: (x: Desk, n?: string) => heading(x, 0, n), h2: (x: Desk, n?: string) => heading(x, 1, n), h3: (x: Desk, n?: string) => heading(x, 2, n) } as Record<string, (d: Desk, name?: string) => HTMLElement[]>;
   if (own) return design[own[1]!]!(d, own[2]);
-  return ({ cover, frame: band, history, toc, default: normal, ...design } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
+  return ({ cover, frame: band, history, toc, default: normal, ...design } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? (d.chosen.length > 1 ? many(d, d.chosen) : selected(d, now)) ?? whole(d);
 }
 
 // ---- パーツと、インポートした様式のセル
@@ -132,29 +146,34 @@ function selected(d: Desk, id: string): HTMLElement[] | undefined {
   const c: Ctx = {
     step, width: g.width, height: g.height,
     change: (redraw) => { if (item && !plan.parts.includes(part)) { plan.gone.push(item.id); plan.parts.push(part); d.choose(part.id); } d.changed(redraw); },
+    paint: { on: d.painting, toggle: () => d.paint() },
     pickImage: (p) => d.pickImage((data) => { p.height = (p.width * data.height) / data.width; p.data = data.data; p.ext = data.ext; Object.assign(p, clamp(p, g.width, g.height)); c.change(true); }),
   };
   const empty = part.kind === "image" || (part.kind === "text" && !part.text.trim());
-  const order = (to: "push" | "unshift") => { plan.parts.splice(plan.parts.indexOf(part), 1); plan.parts[to](part); d.changed(true); };
+  const shape = !item && part.kind === "text" && !part.text.trim() && !part.label; // 四角や線。文字の欄は後ろへ
   const note = item ? "様式のセルです。動かすと、パーツに変わります" : part.kind === "text" && used(part.text).length ? "文書ごとに変わる値が入ります" : undefined;
   return [
     h("div", { className: "head" }, [...head(partName(part), note).childNodes],
       d.result?.kit.lost.includes(part.id) && h("p", { className: "error" }, "ほかのテキストと重なっているか、用紙からはみ出しているので、Excel に出力できません。移動するか、サイズを小さくしてください"),
-      h("div", { className: "row tight" }, button("複製", () => duplicate(d, part)),
-        !item && empty && [button("最前面へ移動", () => order("push")), button("最背面へ移動", () => order("unshift"))],
+      h("div", { className: "row tight" }, button("複製", () => d.copy()),
+        !item && empty && [button("最前面へ移動", () => d.stack("front")), button("最背面へ移動", () => d.stack("back"))],
         part.from && !item && button("インポート時の状態に戻す", () => { plan.parts.splice(plan.parts.indexOf(part), 1); plan.gone = plan.gone.filter((x) => x !== part.from); d.choose(part.from); d.changed(true); }),
         button("削除", () => d.remove(id)))),
-    place(part, c),
-    ...(item && item.picture === undefined ? [editor(d, item)] : part.kind === "text" ? textPanel(part, c) : []),
+    place(part, c, alignRow(d, [part])),
+    ...(item && item.picture === undefined ? [editor(d, item)] : part.kind === "text" && !part.paint && !shape ? textPanel(part, c) : []),
     ...style(part, c).filter((x) => x !== false),
+    ...(shape && !part.paint ? [fold("words", "テキスト", "なし", ...textPanel(part, c))] : []),
   ];
 }
-/** 同じパーツを、すぐ下に置く */
-export function duplicate(d: Desk, part: Part): void {
-  const { from: _, ...rest } = structuredClone(part), g = d.ground(part.sheet), step = gridStep(g.sheet);
-  const next = { ...rest, id: partId() } as Part;
-  Object.assign(next, clamp({ ...next, x: next.x + step.x, y: next.y + next.height }, g.width, g.height));
-  d.plan.parts.push(next); d.choose(next.id); d.changed(true);
+/** ページ全体の塗り */
+function back(d: Desk, sheet: number): HTMLElement {
+  const old = d.plan.parts.find((p): p is TextPart => p.kind === "text" && p.sheet === sheet && Boolean(p.back));
+  return maybeColor("背景色", old?.fill ?? null, (v) => {
+    if (!v) d.plan.parts = d.plan.parts.filter((p) => p !== old);
+    else if (old) old.fill = v;
+    else d.plan.parts.unshift({ kind: "text", id: partId(), sheet, x: 0, y: 0, width: 20, height: 20, text: "", font: {}, h: "left", v: "center", fill: v, border: {}, back: true });
+    d.changed(true);
+  });
 }
 function editor(d: Desk, item: Item): HTMLElement {
   const { plan } = d, text = plan.texts[item.id] ?? item.text;
@@ -196,7 +215,7 @@ function whole(d: Desk): HTMLElement[] {
       h("div", { className: "row tight" }, button("原稿を編集", () => d.toText()), d.own !== undefined && button("元のサンプルに戻す", () => d.reset()))),
     fold("keys", "操作とショートカット", undefined, h("dl", { className: "keys" }, ([
       ["キャンバスを移動", "何もない所をドラッグ、ホイール、スペースキーを押しながらドラッグ"], ["ズーム", "Ctrl か ⌘ を押しながらホイール、ピンチ"], ["パーツを移動", "ドラッグ、矢印キー（Shift で5セル）"], ["サイズを変更", "角か辺をドラッグ、Alt と矢印キー"],
-      ["テキストを編集", "ダブルクリック、Enter"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
+      ["テキストを編集", "ダブルクリック、Enter"], ["複数選択", "Shift を押しながらクリックかドラッグ、Ctrl か ⌘ と A"], ["グループ化、解除", "Ctrl か ⌘ と G、Shift も押すと解除"], ["複製、削除", "Ctrl か ⌘ と D、Delete"], ["元に戻す", "Ctrl か ⌘ と Z"], ["選択を解除", "Esc"],
     ] as const).flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))),
   ].filter((x) => x !== false && x !== undefined) as HTMLElement[];
 }
@@ -228,6 +247,7 @@ function cover(d: Desk): HTMLElement[] {
     part(h("h3", {}, "印刷範囲"), h("p", { className: "hint" }, auto ? "用紙の1ページ分に合わせています。内容が少なくても、ページの下端までが範囲です" : "この範囲を、1ページに収めて印刷します"),
       stepper("縦（行）", area.rows, [5, 300], (rows) => set({ rows })), stepper("横（列）", area.cols, [5, 150], (cols) => set({ cols })),
       !auto && h("div", { className: "row" }, button("1ページ分に戻す", () => { delete plan.area[sheet]; d.changed(true); }))),
+    part(h("h3", {}, "背景"), back(d, sheet)),
     bandRow(d, "cover"),
     info(d, "題名や作成者は、原稿の文書情報から入ります"),
   ];
@@ -282,7 +302,7 @@ function dress<T extends object>(d: Desk, what: Design, base: T, name: string | 
   };
 }
 function normal(d: Desk): HTMLElement[] {
-  return [head("デフォルト", "どのセクションにも入れていない章に使います。セクションで変えていない項目も、ここと同じになります"), bandRow(d), designs(d), ...(d.plan.body >= 0 ? [part(h("h3", {}, "余白"), gaps(d))] : [])];
+  return [head("デフォルト", "どのセクションにも入れていない章に使います。セクションで変えていない項目も、ここと同じになります"), bandRow(d), designs(d), ...(d.plan.body >= 0 ? [part(h("h3", {}, "余白"), gaps(d)), sides(d, d.plan.body)] : [])];
 }
 function body(d: Desk, name?: string): HTMLElement[] {
   const { look } = d.plan, base: { size: number; color: string; font?: string } = name === undefined ? look : { size: look.size, color: look.color };
@@ -370,8 +390,6 @@ function bundle(base: string, text: string, images: Record<string, Uint8Array>):
 
 function output(d: Desk): HTMLElement[] {
   const { form, plan, result } = d, kit = result?.kit, base = fileBase(plan.name);
-  /** テーマと一緒に渡す見本。仕様書の中身は、テーマには入れない */
-  const sample = () => (d.doc ? undefined : d.own) ?? kit!.sample;
   const put = (label: string, className: string, status: HTMLElement, file: () => Promise<[string, Uint8Array | string, string]> | [string, Uint8Array | string, string], ready = Boolean(result)) => h("button", { type: "button", className: `button ${className}`, disabled: !ready, onclick: async (e: Event) => {
     const self = e.currentTarget as HTMLButtonElement;
     status.className = "hint"; status.textContent = "";
@@ -392,8 +410,8 @@ function output(d: Desk): HTMLElement[] {
   const close = h("button", { type: "button", className: "icon", "aria-label": "エクスポートを閉じる", title: "閉じる", onclick: () => d.close() }, icon("close"));
   const excel = (main: boolean) => put("Excel をエクスポート", main ? "download" : "", main ? one : two, async () => [`${main ? d.base : `${base}-sample`}.xlsx`, (await d.finished()).xlsx!, XLSX], true);
   const files = h("div", { className: "files" },
-    put("theme.yaml", "", two, () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", two, () => [TEMPLATE, kit!.template, XLSX]), put("sample.md", "", two, () => ["sample.md", sample(), "text/markdown"]));
-  const zip = (main: boolean) => put("テーマをエクスポート（zip）", main ? "download" : "", two, () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sample()) }, { mtime: new Date() }), "application/zip"]);
+    put("theme.yaml", "", two, () => ["theme.yaml", kit!.theme, "application/yaml"]), put(TEMPLATE, "", two, () => [TEMPLATE, kit!.template, XLSX]), put("sample.md", "", two, () => ["sample.md", sampleOf(d), "text/markdown"]));
+  const zip = (main: boolean) => put("テーマをエクスポート（zip）", main ? "download" : "", two, () => [`${base}.zip`, zipSync({ [`${base}/theme.yaml`]: strToU8(kit!.theme), [`${base}/${TEMPLATE}`]: kit!.template, [`${base}/sample.md`]: strToU8(sampleOf(d)) }, { mtime: new Date() }), "application/zip"]);
   const cautions = [...(d.result?.warnings ?? []).filter(onVersion), ...(kit?.notes ?? [])];
   const notes = cautions.length > 0 && part(h("h3", {}, "注意点"), h("ul", { className: "notes" }, cautions.map((n) => h("li", {}, n))));
   const post = [h("p", { className: "hint" }, "このテーマを、ギャラリーに投稿して公開できます。GitHub アカウントが必要です。"),

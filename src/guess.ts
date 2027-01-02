@@ -2,7 +2,7 @@
 // 当たらないこともあるので、結果はすべて画面から直せる形(Plan)にする。
 import type { Band, Bars } from "./bands.ts";
 import type { SectionLook } from "./sections.ts";
-import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range } from "./read.ts";
+import { at, cellText, edges, isWatermark, starts, type Form, type FormSheet, type Range, type Sides } from "./read.ts";
 import { keyOf, normalize, used } from "./keys.ts";
 import type { Part } from "./parts.ts";
 import { guessLook, type Look } from "./style.ts";
@@ -43,6 +43,8 @@ export interface Plan {
   yaml?: { text: string; data: Record<string, unknown>; follows?: ("size" | "color")[] };
   /** ページの上と下に印刷する文字。様式をインポートしたときは、様式のものを使う */
   bars?: Bars;
+  /** 本文を囲む線。枠のシートの番号から引く。なければ、そのシートに引いてある線 */
+  sides?: Record<number, Sides>;
   /** セクションごとのヘッダーフッター。載っていなければ、デフォルトを継承する。表紙は付けない */
   bands?: Record<string, Band>;
 }

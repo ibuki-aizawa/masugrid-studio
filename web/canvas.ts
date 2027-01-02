@@ -16,6 +16,8 @@ export interface Board {
   room(): Box;
   /** キャンバスの範囲を、見える所に収める。see は、もう見えていれば動かさない */
   show(box: Box, how: "fit" | "see", smooth?: boolean): void;
+  /** 覚えておいた所に戻す */
+  go(to: Camera): void;
   /** 見えている所の中央を中心に拡大する */
   zoom(k: number, smooth?: boolean): void;
   /** 画面の位置を、台の上の位置にする */
@@ -71,6 +73,7 @@ export function board(root: HTMLElement, world: HTMLElement, on: On, inset: () =
       const dx = axis(box.x * k + near.x, box.width * k, r.x, r.width), dy = axis(box.y * k + near.y, box.height * k, r.y, r.height);
       if (dx || dy || k !== cam.k) go({ k, x: near.x + dx, y: near.y + dy }, smooth);
     },
+    go(to) { go(to, false); },
     zoom(k, smooth = true) { const r = self.room(); go(around({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, k), smooth); },
     at(e) { const p = local(e); return { x: (p.x - cam.x) / cam.k, y: (p.y - cam.y) / cam.k }; },
   };

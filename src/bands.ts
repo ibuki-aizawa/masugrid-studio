@@ -67,6 +67,7 @@ export function cloneFrame(form: Form, plan: Plan, name: string, band: Band, fro
   const moved = (id: string) => `${to}/${id.slice(id.indexOf("/") + 1)}`, mine = (id: string) => id.startsWith(`${from}/`);
   for (const [id, t] of Object.entries(plan.texts)) if (mine(id)) plan.texts[moved(id)] = t;
   plan.gone.push(...plan.gone.filter(mine).map(moved));
+  if (plan.sides?.[from]) plan.sides[to] = { ...plan.sides[from] };
   plan.parts.push(...plan.parts.filter((p) => p.sheet === from).map((p) => ({ ...structuredClone(p), ...(p.from && { from: moved(p.from) }), id: partId(), sheet: to })));
   return addSheet(form, { ...s, name: nameFor(form, name) });
 }

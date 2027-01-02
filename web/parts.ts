@@ -2,6 +2,8 @@
 import { KEYS, labelOf, used } from "../src/keys.ts";
 import { clamp, edgeOf, framed, frameOf, FRAMES, LINE_NAMES, type Frame, type ImagePart, type Part, type StampPart, type TextPart } from "../src/parts.ts";
 import type { Edge } from "../masugrid/src/xlsx.ts";
+import { fold } from "./panels.ts";
+import { marks, paintPanel, repeatPanel, sidesRow, turn } from "./rich.ts";
 import { check, color, field, h, maybeColor, num, segRow, select, stepper } from "./dom.ts";
 
 export const FONTS = ["ＭＳ ゴシック", "ＭＳ Ｐゴシック", "ＭＳ 明朝", "ＭＳ Ｐ明朝", "游ゴシック", "游明朝", "メイリオ", "Meiryo UI", "BIZ UDゴシック", "BIZ UDPゴシック"];
@@ -10,13 +12,15 @@ export interface Ctx {
   /** 直したあとに呼ぶ。panel を付けると、右の欄も作り直す */
   change(panel?: boolean): void;
   pickImage(p: ImagePart): void;
+  /** マス目ペイントを続ける、やめる */
+  paint?: { on: boolean; toggle(): void };
 }
 
 /** 右の欄の、ひとまとまり */
 const group = (title: string, ...kids: Parameters<typeof h>[2][]) => h("div", {}, h("h3", {}, title), ...kids);
 
 /** 位置と大きさ。画像は、縦横の比を保つ */
-export function place(p: Part, c: Ctx): HTMLElement {
+export function place(p: Part, c: Ctx, aligns?: HTMLElement): HTMLElement {
   const box = h("div", { className: "nums" });
   const draw = (but?: string) => {
     const at = (label: string, name: string, key: "x" | "y" | "width" | "height") => {
@@ -42,7 +46,7 @@ export function place(p: Part, c: Ctx): HTMLElement {
   };
   draw();
   const even = c.step.x >= 14 && c.step.y >= 14;
-  return h("div", {}, h("h3", { className: "with-note" }, "位置とサイズ", h("small", {}, even ? "セル単位" : `${c.step.x} × ${c.step.y} px 単位`)), box);
+  return h("div", {}, h("h3", { className: "with-note" }, "位置とサイズ", h("small", {}, even ? "セル単位" : `${c.step.x} × ${c.step.y} px 単位`)), aligns, box);
 }
 
 /** よく使う項目から並べる */
@@ -68,13 +72,15 @@ export function textPanel(p: TextPart, c: Ctx): HTMLElement[] {
   ];
 }
 
+const opened = (on: boolean, el: HTMLElement) => { if (on) el.setAttribute("open", ""); return el; };
 export function style(p: Part, c: Ctx): (HTMLElement | false)[] {
   if (p.kind === "image") return [group("画像", field("代替テキスト", h("input", { value: p.alt, oninput: (e: Event) => { p.alt = (e.target as HTMLInputElement).value; c.change(); } })), h("div", { className: "row" }, h("button", { type: "button", className: "button", onclick: () => c.pickImage(p) }, "画像を変更")))];
   if (p.kind === "stamps") return stamps(p, c);
+  if (p.paint) return paintPanel(p, c, () => c.paint?.toggle(), Boolean(c.paint?.on));
   const { font, label } = p, edge = edgeOf(p.border) ?? { line: "thin", color: "000000" };
-  const letters = (f: typeof font, name: string) => [
+  const letters = (f: typeof font, name: string, main = false) => [
     stepper(`${name}のサイズ`, f.size ?? 11, [6, 60], (v) => { f.size = v; c.change(); }),
-    check("太字", Boolean(f.bold), (v) => { f.bold = v || undefined; c.change(); }),
+    main ? marks(p, c) : check("太字", Boolean(f.bold), (v) => { f.bold = v || undefined; c.change(); }),
     color(`${name}の色`, f.color ?? "000000", (v) => { f.color = v; c.change(); }),
   ];
   const own = frameOf(p.border);
@@ -82,17 +88,21 @@ export function style(p: Part, c: Ctx): (HTMLElement | false)[] {
   return [
     Boolean(p.text.trim()) && group("テキスト",
       field("フォント", select([["", "デフォルトと同じ"], ...[...new Set([font.name, ...FONTS])].filter((f) => f !== undefined).map((f): [string, string] => [f, f])], font.name ?? "", (v) => { if (v) font.name = v; else delete font.name; c.change(); })),
-      ...letters(font, "テキスト"),
+      ...letters(font, "テキスト", true),
+      turn(p, c),
       segRow("横位置", [["左", "left"], ["中央", "center"], ["右", "right"]] as const, p.h as "left", (v) => { p.h = v; c.change(); }),
-      segRow("縦位置", [["上", "top"], ["中央", "center"], ["下", "bottom"]] as const, p.v as "top", (v) => { p.v = v; c.change(); })),
+      segRow("縦位置", [["上", "top"], ["中央", "center"], ["下", "bottom"]] as const, p.v as "top", (v) => { p.v = v; c.change(); }),
+      p.h === "left" && !p.rotation && stepper("インデント", p.indent ?? 0, [0, 10], (v) => { if (v) p.indent = v; else delete p.indent; c.change(); })),
     group("枠と塗り",
       field("枠", select([...FRAMES.map(([v, n]): [string, string] => [v, n]), ...(own === "own" ? [["own", "様式のまま"] as [string, string]] : [])], own, (v) => redo(v as Frame, edge), { className: "half" }), true),
+      sidesRow(p, c, edge),
       own !== "none" && [
         field("線の種類", select(LINE_NAMES, edge.line, (v) => redo(own, { ...edge, line: v as Edge["line"] }), { className: "half" }), true),
         color("線の色", edge.color, (v) => redo(own, { ...edge, color: v })),
       ],
       maybeColor("塗り", p.fill, (v) => { p.fill = v; c.change(); })),
-    Boolean(p.text.trim() || label) && group("ラベル",
+    !label && repeatPanel(p, c),
+    Boolean(p.text.trim() || label) && !p.repeat && opened(Boolean(label), fold("label", "ラベル", label ? label.text : "なし",
       check("ラベルを表示", Boolean(label), (v) => {
         if (v) p.label = { text: used(p.text).map(labelOf)[0] ?? "ラベル", width: Math.min(c.step.x * (c.step.x === 20 ? 5 : 10), Math.max(c.step.x, p.width - c.step.x * 2)), font: { size: 9, color: "000000" }, fill: "F2F2F2" };
         else delete p.label;
@@ -102,7 +112,7 @@ export function style(p: Part, c: Ctx): (HTMLElement | false)[] {
         field("ラベルのテキスト", h("input", { value: label.text, oninput: (e: Event) => { label.text = (e.target as HTMLInputElement).value; c.change(); } })),
         stepper(c.step.x === 20 ? "ラベルの幅（セル）" : "ラベルの幅（10px）", Math.round(label.width / c.step.x), () => [1, Math.floor(p.width / c.step.x) - 1], (v) => { label.width = v * c.step.x; c.change(); }),
         ...letters(label.font, "ラベル"), maybeColor("ラベルの塗り", label.fill, (v) => { label.fill = v; c.change(); }),
-      ]),
+      ])),
   ];
 }
 

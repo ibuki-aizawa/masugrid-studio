@@ -14,7 +14,9 @@ export interface Shape {
   text: string; font: Font; h: NonNullable<Style["h"]>; v: NonNullable<Style["v"]>;
   line?: { color: string; width: number }; fill?: string;
   /** 辺ごとの罫線。line より優先する */
-  border?: Border; rotation?: number;
+  border?: Border; rotation?: number; indent?: number;
+  /** 先に引いてある線や、結合したセルの中には引かない */
+  soft?: boolean;
   /** 四角か、枠のない文字だけの箱なら true。セルに置き換えられる */
   plain: boolean;
 }
@@ -68,6 +70,14 @@ export function edges(s: Pick<TemplateSheet, "cells">, r: Range): Border {
     left: b(r.row, r.col)?.left ?? b(r.row, r.col - 1)?.right, top: b(r.row, r.col)?.top ?? b(r.row - 1, r.col)?.bottom,
     right: b(r2, c2)?.right ?? b(r2, c2 + 1)?.left, bottom: b(r2, c2)?.bottom ?? b(r2 + 1, c2)?.top,
   };
+}
+
+/** 本文を囲む線 */
+export type Sides = Pick<Border, "left" | "right" | "bottom">;
+/** 枠のシートで、本文の左右と、紙のいちばん下に引いてある線。frame は枠の行数 */
+export function sidesOf(s: FormSheet, frame: number): Sides {
+  const at = (row: number, col: number) => edges(s, { row, col, rows: 1, cols: 1 }), last = s.rowPx.length - 1, probe = Math.min(last, frame + 1);
+  return { left: at(probe, 0).left, right: at(probe, s.colPx.length - 1).right, bottom: s.rowPx.length > frame + 5 ? at(last, 0).bottom : undefined };
 }
 
 export function readForm(data: Uint8Array): Form {

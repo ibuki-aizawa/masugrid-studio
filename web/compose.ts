@@ -1,7 +1,7 @@
 // 直している途中の表紙と枠を描く。Excel を作り直すのを待たずに、今のパーツをそのまま見せる。
 import { items, itemId, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
-import { current, expand, frameOf, type Box, type Part } from "../src/parts.ts";
+import { copies, current, expand, frameOf, type Box, type Part, type TextPart } from "../src/parts.ts";
 import { cellText, starts, sum, type Form, type FormSheet } from "../src/read.ts";
 import { h } from "./dom.ts";
 import { paper, shape } from "./draw.ts";
@@ -19,7 +19,8 @@ function url(data: Uint8Array, ext: string): string {
   return u;
 }
 
-export const partName = (p: Part): string => (p.kind === "image" ? p.alt || "画像" : p.kind === "stamps" ? `押印欄（${p.names.join("、")}）`
+export const partName = (p: Part): string => (p.kind === "text" && p.back ? "背景" : p.kind === "text" && p.paint ? "マス目ペイント" : p.kind === "text" && p.repeat ? `${p.repeat.serial ? `${p.text}〜${copies(p).at(-1)!.text}` : plainName({ ...p, repeat: undefined })} ×${copies(p).length}` : plainName(p));
+const plainName = (p: Part): string => (p.kind === "image" ? p.alt || "画像" : p.kind === "stamps" ? `押印欄（${p.names.join("、")}）`
   : p.text.trim() ? [...new Set([p.label?.text, used(p.text).length ? used(p.text).map(labelOf).join("・") : p.text.replace(/\s+/g, " ")])].filter(Boolean).join(": ") : p.fill ? "塗った四角" : ["box", "own"].includes(frameOf(p.border)) ? "四角の枠" : "線");
 
 export function compose(form: Form, plan: Plan, index: number): Composed {
@@ -33,15 +34,31 @@ export function compose(form: Form, plan: Plan, index: number): Composed {
   const shapes = s.shapes.map((x, i) => ({ ...x, id: itemId(index, i) })).filter((x) => !plan.gone.includes(x.id)).map((x) => ({ ...x, text: ready(plan.texts[x.id] ?? x.text) }));
   const el = paper({ ...s, cells, shapes });
 
-  const nodes = new Map<string, HTMLElement[]>();
-  const make = (p: Part): HTMLElement[] => (p.kind === "image"
-    ? [Object.assign(h("img", { src: url(p.data, p.ext), alt: p.alt, className: "cell", draggable: false }), { style: `left:${p.x}px;top:${p.y}px;width:${p.width}px;height:${p.height}px` })]
-    : expand(p, s).map((x) => shape({ ...x, text: ready(x.text) }, plan.look.font)));
+  // 文字のない四角の線は、上から塗っても Excel では消えない。塗りのあとに、線だけを重ねる。繰り返しの線（soft）は、塗りに隠れる
+  const fills = h("div", { className: "under" }), lines = h("div", { className: "under" });
+  el.append(fills, lines);
   const empty = (p: Part) => p.kind === "text" && !p.text.trim() && !p.label;
+  const nodes = new Map<string, ChildNode[]>(), rims = new Map<string, ChildNode[]>();
+  const make = (p: Part): [HTMLElement[], HTMLElement[]] => {
+    if (!empty(p)) return [draw(p), []];
+    const all = expand(p as TextPart, s), rim = all.filter((x) => x.border && !x.soft && Object.values(x.border).some(Boolean));
+    return [all.filter((x) => x.fill || !rim.includes(x)).map((x) => shape(rim.includes(x) ? { ...x, border: {} } : x, plan.look.font)), rim.map((x) => shape({ ...x, fill: undefined }, plan.look.font))];
+  };
+  const draw = (p: Part): HTMLElement[] => (p.kind === "image"
+    ? [Object.assign(h("img", { src: url(p.data, p.ext), alt: p.alt, className: "cell", draggable: false }), { style: `left:${p.x}px;top:${p.y}px;width:${p.width}px;height:${p.height}px` })]
+        : expand(p, s).map((x) => shape({ ...x, text: ready(x.text), fill: x.fill ?? (x.text && p.kind === "text" ? under(p) : undefined) }, plan.look.font)));
+  // 繰り返しの線は、文字の結合したセルの中には出ない。下の塗りの色で隠して、Excel と同じに見せる
+  const under = (p: TextPart): string | undefined => {
+    const hit = (q: Part) => q.x < p.x + p.width && q.x + q.width > p.x && q.y < p.y + p.height && q.y + q.height > p.y;
+    const bare = plan.parts.filter((q): q is TextPart => q.sheet === index && q !== p && q.kind === "text" && !q.text && (q.back || hit(q)));
+    if (!bare.some((q) => q.repeat && !q.fill) || bare.some((q) => !q.back && (q.fill || q.paint))) return undefined;
+    return bare.find((q) => q.back)?.fill ?? (s.gridlines ? undefined : "FFFFFF");
+  };
   // 文字のない四角、文字、画像の順に重なる。エクスポートしたときと同じ
   const own = plan.parts.filter((p) => p.sheet === index);
   const order = [...own.filter(empty), ...own.filter((p) => !empty(p) && p.kind !== "image"), ...own.filter((p) => p.kind === "image")];
-  for (const p of order) { const list = make(p); nodes.set(p.id, list); el.append(...list); }
+  const or = (list: HTMLElement[]): ChildNode[] => (list.length ? list : [document.createComment("")]);
+  for (const p of order) { const [a, b] = make(p); nodes.set(p.id, or(a)); (empty(p) ? fills : el).append(...nodes.get(p.id)!); if (empty(p)) { rims.set(p.id, or(b)); lines.append(...rims.get(p.id)!); } }
 
   const xs = starts(s.colPx), ys = starts(s.rowPx);
   const spots: Spot[] = items(form, plan, index).flatMap((i): Spot[] => {
@@ -54,16 +71,20 @@ export function compose(form: Form, plan: Plan, index: number): Composed {
     return [{ id: i.id, box, name: pic ? pic.alt || "画像" : i.text || "空のセル", keys, part: false, set: keys.length > 0 || text !== undefined, hollow: false, ...(pic && { ratio: pic.width / pic.height }) }];
   });
   for (const p of order) {
+    if (p.kind === "text" && p.back) continue;
     const keys = p.kind === "text" ? used(p.text) : [];
     spots.push({ id: p.id, box: p, name: partName(p), keys, part: true, set: keys.length > 0, hollow: empty(p) && p.kind === "text" && !p.fill, ...(p.kind === "image" && { ratio: p.width / p.height }) });
   }
   return {
     el, sheet: s, width: sum(s.colPx), height: sum(s.rowPx), spots,
     redraw(p) {
-      const old = nodes.get(p.id) ?? [], next = make(p);
-      if (old[0]) old[0].before(...next); else el.append(...next);
-      for (const n of old) n.remove();
-      nodes.set(p.id, next);
+      const [a, b] = make(p);
+      for (const [map, next, home] of [[nodes, a, empty(p) ? fills : el], ...(empty(p) ? [[rims, b, lines] as const] : [])] as const) {
+        const old = map.get(p.id) ?? [], list = or(next);
+        if (old[0]) old[0].before(...list); else home.append(...list);
+        for (const n of old) n.remove();
+        map.set(p.id, list);
+      }
     },
   };
 }

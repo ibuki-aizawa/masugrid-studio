@@ -1,7 +1,11 @@
 // ヘッダーフッターの欄。デフォルトのものを決め、セクションごとに、継承するか、個別に作るか、付けないかを選ぶ。
 import { barsOf, frameFor, modeOf, readBar, type Bars, type Mode } from "../src/bands.ts";
 import { labelFor, looksOf, places } from "../src/sections.ts";
-import { field, h, stepper, toggle } from "./dom.ts";
+import { LINE_NAMES } from "../src/parts.ts";
+import { rowsIn } from "../src/guess.ts";
+import { sidesOf } from "../src/read.ts";
+import type { Edge } from "../masugrid/src/xlsx.ts";
+import { color, field, h, select, stepper, toggle } from "./dom.ts";
 import { button, head, link, part, type Desk } from "./panels.ts";
 
 const PLACES = [["left", "左"], ["center", "中央"], ["right", "右"]] as const;
@@ -28,6 +32,21 @@ export function band(d: Desk): HTMLElement[] {
   ].filter((x) => x !== false);
 }
 
+const SIDES = [["none", "なし"], ["rows", "左右"], ["box", "左右と下"]] as const;
+/** 本文を囲む線。枠のシートごとに決める */
+export function sides(d: Desk, sheet: number): HTMLElement {
+  const { form, plan } = d, now = plan.sides?.[sheet] ?? sidesOf(form.sheets[sheet]!, rowsIn(form, plan, sheet)), t = plan.look.table;
+  const edge: Edge = now.left ?? now.right ?? now.bottom ?? { line: "thin", color: t.lineColor }, kind = !now.left && !now.right && !now.bottom ? "none" : now.left && now.right ? (now.bottom ? "box" : "rows") : "own";
+  const set = (k: string, e: Edge) => {
+    const only = (x: Edge | undefined) => (x ? e : undefined);
+    (plan.sides ??= {})[sheet] = k === "none" ? {} : k === "own" ? { left: only(now.left), right: only(now.right), bottom: only(now.bottom) } : { left: e, right: e, ...(k === "box" && { bottom: e }) };
+    d.changed(true);
+  };
+  return part(h("h3", {}, "本文の枠線"),
+    field("線を引く所", select([...SIDES.map(([v, n]): [string, string] => [v, n]), ...(kind === "own" ? [["own", "いまのまま"] as [string, string]] : [])], kind, (v) => set(v, edge), { className: "half" }), true),
+    kind !== "none" && [field("線の種類", select(LINE_NAMES, edge.line, (v) => set(kind, { ...edge, line: v as Edge["line"] }), { className: "half" }), true), color("線の色", edge.color, (v) => { plan.sides = { ...plan.sides, [sheet]: Object.fromEntries(Object.entries(now).filter(([, x]) => x).map(([k, x]) => [k, { ...x!, color: v }])) }; d.changed(); })]);
+}
+
 const NOTES: Record<Mode, string> = {
   default: "デフォルトのヘッダーフッターと同じものが出ます。デフォルトを変えると、ここも変わります",
   own: "このセクションだけのヘッダーフッターです。初めの形は、デフォルトの写しです",
@@ -46,6 +65,7 @@ export function bandFor(d: Desk, name: string): HTMLElement[] {
     mode === "own" && !cover && part(h("h3", {}, "枠"), h("p", { className: "hint" }, "各ページの上部のセルに出力します。キャンバスで、パーツを動かしたり、追加したりできます"),
       (plan.base || plan.body >= 0) && h("div", { className: "row" }, h("span", { className: "label" }, "枠を付ける"), toggle("枠を付ける", Boolean(f), (v) => d.bandFrame(name, v))),
       f && stepper("高さ（行）", b!.frame!, [plan.base ? 1 : 0, plan.base ? 15 : Math.min(40, form.sheets[f.sheet]!.rowPx.length - 1)], (v) => { b!.frame = v; d.changed(); })),
+    mode === "own" && !cover && f !== undefined && sides(d, f.sheet),
     mode === "own" && cover && part(h("p", { className: "hint" }, "枠のような欄は、表紙にパーツを置いて作れます")),
     mode === "own" && words(d, b!.bars!),
     part(link(d, cover ? "cover" : name === "toc" ? "toc" : name === "revisions" ? "history" : `section:${name}`, `「${nameOf(d, name)}」の設定に戻る`)),

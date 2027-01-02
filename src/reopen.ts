@@ -12,7 +12,8 @@ import { blocks, rowsIn, type Plan } from "./guess.ts";
 import { exampleOf, used } from "./keys.ts";
 import { front } from "./manuscript.ts";
 import { areaOf, partId, type Part, type StampPart, type TextPart } from "./parts.ts";
-import { cellText, readForm, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
+import { cellText, readForm, sidesOf, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
+import { tidy } from "./tidy.ts";
 import { keepYaml } from "./yaml.ts";
 import { blankForm, lookOf, mainColor, recolor, scratch, turn, type Orientation, type Start } from "./scratch.ts";
 
@@ -72,6 +73,7 @@ export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draf
     if (same(book, readForm(build(made.form, made.plan).template))) draft = { ...made, manual: {}, step: "cover", sheet: 0 };
   }
   draft ??= { form: roomy(book, plan), plan: { ...plan, more: { ...rest, ...(own.header ? { header: own.header } : {}), ...(own.footer ? { footer: own.footer } : {}) } }, manual: {}, step: "cover", sheet: Math.max(0, plan.cover, plan.cover < 0 ? plan.body : 0) };
+  if (draft.plan.more) draft = { ...draft, ...(await unfolded(draft.form, draft.plan)) };
   const text = strFromU8(zip[main]!);
   if (text !== build(draft.form, draft.plan).theme) await keepYaml(draft.form, draft.plan, text, own); // 手で直した書き方やコメントを残す
   return {
@@ -131,19 +133,21 @@ async function rebuilt(book: Form, plan: Plan, rest: Json, orientation: Orientat
   const cover = book.sheets[plan.cover], body = book.sheets[plan.body];
   const form = blankForm(orientation, (cover ?? body ?? book.sheets[0]!).gridlines);
   const made: Plan = { ...plan, cover: cover ? 0 : -1, body: body ? 1 : -1, parts: [], ...(plan.bands && { bands: structuredClone(plan.bands) }) };
+  const sided = (s: FormSheet, sheet: number, frame: number) => { const x = sidesOf(room(s, frame), frame); if (x.left || x.right || x.bottom) (made.sides ??= {})[sheet] = x; };
   for (const b of Object.values(made.bands ?? {})) { // セクションだけの枠
     const own = book.sheets[b.sheet ?? -1];
     if (!own) continue;
     b.sheet = form.sheets.length;
     form.sheets.push({ ...structuredClone(form.sheets[1]!), name: own.name });
     made.parts.push(...partsOf(own, b.sheet, b.frame!, plan.look.font));
+    sided(own, b.sheet, b.frame!);
   }
   if (cover) {
     const area = { rows: Math.round(sum(cover.rowPx) / CELL), cols: Math.round(sum(cover.colPx) / CELL) }, usual = areaOf(form, made, 0);
     if (area.rows !== usual.rows || area.cols !== usual.cols) made.area = { 0: area };
     made.parts.push(...partsOf(cover, 0, cover.rowPx.length, plan.look.font));
   }
-  if (body) made.parts.push(...partsOf(body, 1, plan.frame, plan.look.font));
+  if (body) { made.parts.push(...partsOf(body, 1, plan.frame, plan.look.font)); sided(body, 1, plan.frame); }
   made.base = { ...rest, cover: await coverLike(made, orientation, begins, String(rest.extends ?? "standard")), page: { ...(rest.page as Json), orientation, columns: null } };
   return { form, plan: made };
 }
@@ -181,7 +185,7 @@ const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const cellsIn = (r: Range): string[] => Array.from({ length: r.rows * r.cols }, (_, i) => `${r.row + Math.floor(i / r.cols)},${r.col + (i % r.cols)}`);
 
 /** 雛形のシートの、上から rows 行までを、パーツに分ける */
-function partsOf(s: FormSheet, sheet: number, rows: number, face: string): Part[] {
+export function partsOf(s: FormSheet, sheet: number, rows: number, face: string): Part[] {
   const xs = starts(s.colPx), ys = starts(s.rowPx), cols = s.colPx.length, lines = linesOf(s, rows);
   const box = (r: Range) => ({ x: xs[r.col]!, y: ys[r.row]!, width: xs[r.col + r.cols]! - xs[r.col]!, height: ys[r.row + r.rows]! - ys[r.row]! });
   const fillAt = (k: string) => s.cells.get(k)?.style.fill;
@@ -259,7 +263,7 @@ function partsOf(s: FormSheet, sheet: number, rows: number, face: string): Part[
   }
 
   // 見出しのセルと値のセルが並んでいれば、1つのパーツにまとめる
-  const text = ({ range, text: value, style, fill, border }: Text): TextPart => ({ ...base(range), kind: "text", text: value, font: font(style.font), h: !style.h || style.h === "general" ? "left" : style.h, v: style.v ?? "center", ...(style.rotation ? { rotation: style.rotation } : {}), fill, border });
+  const text = ({ range, text: value, style, fill, border }: Text): TextPart => ({ ...base(range), kind: "text", text: value, font: font(style.font), h: !style.h || style.h === "general" ? "left" : style.h, v: style.v ?? "center", ...(style.rotation ? { rotation: style.rotation } : {}), ...(style.indent ? { indent: style.indent } : {}), fill, border });
   const gone = new Set<Text>(), words: Part[] = [];
   for (const t of texts) {
     if (gone.has(t)) continue;
@@ -317,6 +321,29 @@ function rects(set: Set<string>, filled: (k: string) => boolean): Range[] {
     }
   }
   return out;
+}
+
+/** 表紙と枠のセルを、全部パーツに置き換える。同じ見た目にならなければ、様式のまま開く */
+async function unfolded(form: Form, plan: Plan): Promise<{ form: Form; plan: Plan }> {
+  const sheets = [...form.sheets], parts: Part[] = [];
+  const open = (i: number, rows: number) => {
+    const s = form.sheets[i];
+    if (!s) return;
+    parts.push(...tidy(partsOf(s, i, rows, plan.look.font), s, rows));
+    sheets[i] = { ...s, cells: new Map([...s.cells].filter(([k]) => Number(k.split(",")[0]) >= rows)), merges: s.merges.filter((m) => m.row >= rows), pictures: s.pictures.filter((p) => p.row >= rows) };
+  };
+  if (plan.cover >= 0) open(plan.cover, form.sheets[plan.cover]!.rowPx.length);
+  if (plan.body >= 0) open(plan.body, plan.frame);
+  const next = { form: { sheets }, plan: { ...plan, parts: [...plan.parts, ...parts] } };
+  try { if (looksSame(readForm(build(form, plan).template), readForm(build(next.form, next.plan).template))) return next; } catch { /* 様式のまま開く */ }
+  return { form, plan };
+}
+/** 空の結合と、白い塗りの違いは見た目に出ないので、数えない */
+function looksSame(a: Form, b: Form): boolean {
+  const plain = (f: Form): Form => ({ sheets: f.sheets.map((s) => ({ ...s,
+    merges: s.merges.filter((m) => cellText(s.cells.get(`${m.row},${m.col}`)?.value)),
+    cells: new Map([...s.cells].map(([k, c]) => [k, c.style.fill === "FFFFFF" && !s.gridlines ? { ...c, style: { ...c.style, fill: undefined } } : c])) })) });
+  return same(plain(a), plain(b));
 }
 
 /** 2つの雛形が、Excel で見て同じか */
