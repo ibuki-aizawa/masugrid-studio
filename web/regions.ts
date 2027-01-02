@@ -13,12 +13,13 @@ export interface Region {
   rows: { y: number; height: number; text: string }[];
 }
 
-/** 本文のシートを順に見る。skip は、毎ページの枠の行数 */
-export function regions(sheets: TemplateSheet[], md: string, skip: number): Region[][] {
+/** 本文のシートを順に見る。skips は、シートごとの、各ページの上の枠の行数 */
+export function regions(sheets: TemplateSheet[], md: string, skips: number[]): Region[][] {
   const { marks } = chapters(md), left = marks.filter((m) => m.kind === "heading"), tables = marks.filter((m) => m.kind === "table");
   const last = md.split("\n").length;
   let here = 0;
-  const all = sheets.map((s) => {
+  const all = sheets.map((s, n) => {
+    const skip = skips[n] ?? 0;
     const xs = starts(s.colPx), ys = starts(s.rowPx), merges = new Map(s.merges.map((m) => [`${m.row},${m.col}`, m]));
     const covered = new Set<string>();
     for (const m of s.merges) for (let y = 0; y < m.rows; y++) for (let x = 0; x < m.cols; x++) if (x || y) covered.add(`${m.row + y},${m.col + x}`);

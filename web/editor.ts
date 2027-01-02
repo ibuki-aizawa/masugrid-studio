@@ -7,7 +7,7 @@ import { h } from "./dom.ts";
 
 interface Actions {
   now: string | undefined; flagged: string[];
-  /** パーツを動かせる高さ。ページ枠では、枠の下まで */
+  /** パーツを動かせる高さ。ヘッダーフッターでは、枠の下まで */
   height: number;
   choose(id: string): void;
   /** キャンバスの上で、文字を直し始める */

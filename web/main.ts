@@ -4,8 +4,9 @@ import "../masugrid/web/zod.ts"; // いちばん先に読み込む
 import { strToU8 } from "fflate";
 import { convert, SpecError, type DiagramSource, type TemplateSheet, type Theme } from "../masugrid/src/index.ts";
 import { readSheets } from "../masugrid/web/preview.ts";
+import { bandPick, carryBands, frameFor, isBandSheet, modeOf, onCover, pickOfSheet, readBar, setFrame, setMode, type Bar } from "../src/bands.ts";
 import { build, placeholders, TEMPLATE } from "../src/build.ts";
-import { blocks, guess, guessTexts, hasOriginal, items, type Item, type Plan } from "../src/guess.ts";
+import { blocks, guess, guessTexts, hasOriginal, items, rowsIn, type Item, type Plan } from "../src/guess.ts";
 import { sound, toFile, type Draft } from "../src/draft.ts";
 import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
@@ -22,6 +23,7 @@ import { onPage, paper } from "./draw.ts";
 import { dragging, nudged, overlay } from "./editor.ts";
 import { gallery } from "./extra.ts";
 import { figures, imageBox, type Taken } from "./figures.ts";
+import { assetRows } from "./assets.ts";
 import { dropped, sort } from "./incoming.ts";
 import { takeHandoff } from "./handoff.ts";
 import * as keep from "./keep.ts";
@@ -50,6 +52,7 @@ let anchor = ""; // 同じ見た目のものが並ぶとき、そのうちの押
 let tool: Adding | undefined; // これから置くパーツ
 let pick: Sample | undefined; // 様式から見た目を選んでいる途中
 let comparing = false, compared = false; // compared は、参照元を選ぶ前に比較していたか
+let asset: string | undefined; // アセットの欄で見ている画像
 let aside: Aside | undefined; // 右の欄に、選んでいるものの代わりに出しているもの
 let sheetOpen: "list" | "side" | undefined; // 狭い画面で、下に出している欄
 let manual: Record<string, string | null> = {}; // 画面で直した変数。見当を付け直しても残す。null は元の文字のまま
@@ -68,7 +71,7 @@ const UNTITLED = "無題の仕様書";
 const nameNow = (): string => (doc ? titleOf(text()) || UNTITLED : plan.name);
 /** エクスポートするファイルの名前 */
 const baseNow = (): string => (doc ? fileBase(nameNow(), "spec") : fileBase(plan.name));
-/** 表紙とページ枠に見せる値を入れた決めごと。原稿を書いていれば、その文書情報を使う */
+/** 表紙と枠に見せる値を入れた決めごと。原稿を書いていれば、その文書情報を使う */
 const seen = (): Plan => (own === undefined ? plan : { ...plan, samples: valuesOf(own, placeholders(form, plan)) });
 /** ブラウザーに覚えておく、画面の好み */
 const wish = (key: string, value?: string): string | null => {
@@ -260,12 +263,12 @@ async function openFiles(files: File[], at?: string): Promise<void> {
   if (here && doc) {
     if (look) { wear(look); say(`この仕様書のテーマを「${look.name}」に変更しました${words === undefined ? rest : ""}`, at, 8000, ["元に戻す", () => back(undo, redo)]); }
     if (words !== undefined) replace(md!.name, words, rest);
-    if (pics.length) await addImages(pics, words === undefined ? "put" : "with");
+    if (pics.length) await addImages(pics, words === undefined ? "list" : "with");
     return;
   }
   if (here && !look) { // テーマを作っている途中。原稿を入れても、テーマのまま
     if (words !== undefined) replace(md!.name, words, rest);
-    if (pics.length) await addImages(pics, words === undefined ? "put" : "with");
+    if (pics.length) await addImages(pics, words === undefined ? "list" : "with");
     return;
   }
   // ここからは、新しく始める
@@ -305,9 +308,10 @@ function swapBack(): void {
 }
 /** 見た目だけを、ほかのテーマか様式に替える。原稿はそのまま */
 function wear(next: { form: Form; plan: Plan }): void {
-  const worn = looksOf(plan), { sections: kept = looksOf(next.plan) } = next.plan;
+  const worn = looksOf(plan), { bands } = plan, { sections: kept = looksOf(next.plan) } = next.plan;
   ({ form, plan } = next);
   plan.sections = { ...worn, ...kept }; // 原稿で使っているセクションの見た目は、テーマを替えても残す
+  form = carryBands(form, plan, bands);
   manual = {}; now = undefined; pick = undefined; comparing = false;
   changed(true);
   pen.info();
@@ -328,7 +332,8 @@ function freeName(name: string, all: typeof images, data: Uint8Array): string {
 }
 /** 原稿の画像を足す。put はカーソルの所に書き込む、list は一覧に足すだけ、fill は原稿に書いてある名前に合わせる、with は .md と一緒に開いた分 */
 async function addImages(files: File[], how: "put" | "list" | "fill" | "with"): Promise<void> {
-  const mine = kept, added: string[] = [], failed: string[] = [], next = { ...images }, wanted = new Set(pictures(text()).map(nameOf));
+  if (how === "list" && !narrow.matches) unfold("assets", true); // 左の一覧で、足したことが見えるように
+  const mine = kept, added: string[] = [], listed: string[] = [], failed: string[] = [], next = { ...images }, wanted = new Set(pictures(text()).map(nameOf));
   let count = 0;
   for (const f of files) {
     let name = nameOf(f.name) || "image.png", read: Awaited<ReturnType<typeof readPicture>>;
@@ -342,13 +347,15 @@ async function addImages(files: File[], how: "put" | "list" | "fill" | "with"): 
       }
       if (how === "put") added.push(`![${split_(name).stem}](images/${inLink(name)})`);
     }
-    next[name] = read.data; count++;
+    next[name] = read.data; count++; listed.push(name);
   }
   if (mine !== kept) return; // 読む間に、ほかのものを開いた
   images = count ? next : images;
   if (added.length) { if (!hasPen()) setView("split"); pen.put(added.join("\n\n")); }
   else if (count) { if (how === "with") last = snap(); else record(true); draw(); later(); } // 一緒に開いた分は、.md を開いたのと合わせて1回で戻す
-  if (how !== "with" || failed.length) say(failed.length ? `${failed.join("、")} は、画像として読み込めません${count ? `。ほかの ${count} 個は読み込みました` : ""}` : added.length ? "画像を原稿に追加しました" : how === "list" ? `画像を ${count} 個追加しました。原稿に入れるには「挿入」を押してください` : `画像を ${count} 個読み込みました`);
+  const bad = failed.length ? `${failed.join("、")} は、画像として読み込めません` : "";
+  if (how === "list" && count) return say(`${bad && `${bad}。`}${listed.length > 1 ? `画像 ${listed.length} 個` : listed[0]}をアセットに追加しました。原稿には「挿入」で入れられます`, "file", 8000, aside === "assets" ? undefined : ["アセットを開く", () => showAsset(listed[0])]);
+  if (how !== "with" || bad) say(bad ? `${bad}${count ? `。ほかの ${count} 個は読み込みました` : ""}` : added.length ? "画像を原稿に追加しました" : `画像を ${count} 個読み込みました`);
 }
 const sameKind = (a: string, b: string) => { const k = (x: string) => x.toLowerCase().replace(/^(jpeg|jfif|jpe)$/, "jpg"); return k(a) === k(b); };
 /** 画像の中身を入れ替える。種類が変わるときは、名前の最後と、原稿の書き方も合わせる */
@@ -515,6 +522,7 @@ function back(from: Snap[], to: Snap[]): void {
   to.push(last); last = s; recorded = 0;
   ({ form, own, images } = s); plan = copy(s.plan); manual = { ...s.manual };
   if (now && (/^p\d/.test(now) ? !plan.parts.some((p) => p.id === now) : /^\d+\//.test(now) ? !itemOf({ form, plan }, now) : now.startsWith("sheet:") && !hasOriginal(plan))) now = undefined;
+  if (now?.startsWith("bars:") && !isReserved(now.slice(5)) && !places(text()).some((p) => p.name === now!.slice(5)) && !looksOf(plan)[now.slice(5)]) now = undefined;
   const name = sectionOf(now);
   if (name !== undefined && !isReserved(name)) { // 追加を取り消して無くなったページは、選んだままにしない
     const left = places(text()).filter((p) => p.name === name).length;
@@ -565,7 +573,7 @@ async function make(): Promise<void> {
     const from = performance.now();
     try {
       if (own !== undefined) tidyLooks(plan, own);
-      const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0, skip = plan.body >= 0 ? plan.frame : 0;
+      const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0;
       const warnings: string[] = [], text = own ?? kit.sample, box: { figs?: Taken } = {};
       const xlsx = await convert(text, {
         theme: "theme.yaml", onWarning: (m) => { if (!byStudio(m)) warnings.push(m); },
@@ -581,7 +589,8 @@ async function make(): Promise<void> {
       const sheets = readSheets(xlsx), cover = covered ? sheets.shift() : undefined;
       const kinds = sheets.map((s) => (history.use && s.name === history.label ? "history" : toc.use && s.name === toc.label ? "toc" : "body"));
       const froms = match(sheets.map((s) => s.name), kinds, text);
-      const found = regions(sheets.filter((_, i) => kinds[i] === "body"), text, skip);
+      const bodies = sheets.flatMap((s, i) => (kinds[i] === "body" ? [{ s, rows: frameFor(plan, froms[i]?.name)?.rows ?? 0 }] : []));
+      const found = regions(bodies.map((b) => b.s), text, bodies.map((b) => b.rows));
       result = { kit, xlsx: figs?.waiting || figs?.broken.length ? undefined : xlsx, warnings, broken: figs?.broken ?? [] };
       shown = { cover, sheets: sheets.map((s, i) => ({ sheet: onPage(s), kind: kinds[i]!, zones: kinds[i] === "body" ? found.shift()! : [], ...(froms[i] && { from: froms[i] }) })) };
       error = "";
@@ -717,6 +726,12 @@ interface Card {
   before?: number;
   /** 名前付きセクションのページなら、その名前と、同じ名前のうちの何番目か */
   from?: { name: string; at: number };
+  /** ヘッダーフッターを決めているセクション。ほかの章なら undefined */
+  band?: string;
+  /** 各ページの上の枠の、シートと高さ。直す所は、そのうちの1つのカードに重ねる */
+  top?: { sheet: number; high: number };
+  /** 用紙の上と下に印刷する文字 */
+  bars?: { header: Bar; footer: Bar };
 }
 let cards: Card[] = [], onSide = "";
 const GAP = 88;
@@ -747,21 +762,39 @@ const desk = board(canvas, world, {
   },
 }, () => (narrow.matches ? { left: 0, top: 0, bottom: 0 } : { left: 24, top: 22, bottom: 76 }));
 
+const printed = (s: { header?: string; footer?: string } | undefined): Card["bars"] => ({ header: readBar(s?.header), footer: readBar(s?.footer) });
 function makeCards(): Card[] {
   const out: Card[] = [], look = plan.look, show = seen();
   const add = (c: Omit<Card, "box" | "zones"> & { zones?: Region[]; height?: number }) => out.push({ zones: [], ...c, box: { x: 0, y: 0, width: sum(c.sheet.colPx), height: c.height ?? sum(c.sheet.rowPx) } });
-  if (plan.cover >= 0) { const view = compose(form, show, plan.cover); add({ key: "cover", title: "表紙", pick: "cover", el: view.el, sheet: view.sheet, edit: { view, index: plan.cover, high: view.height }, before: plan.cover }); }
-  const list = (shown?.sheets ?? []).filter((s) => (s.kind === "history" ? look.history.use : s.kind === "toc" ? look.toc.use : true));
-  const body = list.find((s) => s.kind === "body");
-  let frame: Card["edit"];
-  if (plan.body >= 0) { const view = compose(form, show, plan.body); frame = { view, index: plan.body, high: starts(view.sheet.rowPx)[plan.frame] ?? 0 }; }
-  const within = frame && body && body.sheet.colPx.length === frame.view.sheet.colPx.length && body.sheet.colPx.every((w, i) => Math.abs(w - frame!.view.sheet.colPx[i]!) < 1);
-  const find = (re: RegExp) => { const i = form.sheets.findIndex((s, i) => re.test(s.name) && i !== plan.cover && i !== plan.body); return i < 0 || !hasOriginal(plan) ? undefined : i; };
+  const edits = new Map<number, NonNullable<Card["edit"]>>();
+  const editOf = (sheet: number, rows: number) => {
+    let e = edits.get(sheet);
+    if (!e) { const view = compose(form, show, sheet); edits.set(sheet, e = { view, index: sheet, high: starts(view.sheet.rowPx)[rows] ?? 0 }); }
+    return e;
+  };
+  if (plan.cover >= 0) {
+    const view = compose(form, onCover(show), plan.cover), top = modeOf(plan, "cover") === "default" && plan.base ? frameFor(plan, undefined) : undefined;
+    view.spots = view.spots.filter((s) => !s.id.endsWith("@cover")); // 継承した枠は、表紙では動かさない
+    add({ key: "cover", title: "表紙", pick: "cover", el: view.el, sheet: view.sheet, edit: { view, index: plan.cover, high: view.height }, before: plan.cover, band: "cover", bars: printed(shown?.cover), ...(top && { top: { sheet: top.sheet, high: editOf(top.sheet, top.rows).high } }) });
+  }
+  const list = (shown?.sheets ?? []).filter((s) => (s.kind === "history" ? look.history.use : s.kind === "toc" ? look.toc.use : true)).map((s) => {
+    const band = s.kind === "history" ? "revisions" : s.kind === "toc" ? "toc" : s.from?.name, f = frameFor(plan, band);
+    return { ...s, band, frame: f && editOf(f.sheet, f.rows) };
+  });
+  const fits = (s: (typeof list)[number]) => { const a = s.sheet.colPx, b = s.frame!.view.sheet.colPx; return a.length === b.length && a.every((w, i) => Math.abs(w - b[i]!) < 1); };
+  // 枠を直す所は、その枠を使うページのうちの1つに重ねる。デフォルトの枠なら、なるべくほかの章のページに
+  const hosts = new Map<number, (typeof list)[number]>();
+  for (const s of [...list.filter((s) => s.band === undefined), ...list]) if (s.frame && !hosts.has(s.frame.index)) hosts.set(s.frame.index, s);
+  const find = (re: RegExp) => { const i = form.sheets.findIndex((s, i) => re.test(s.name) && i !== plan.cover && i !== plan.body && !isBandSheet(plan, i)); return i < 0 || !hasOriginal(plan) ? undefined : i; };
   for (const s of list) {
-    const first = s === body;
-    if (first && frame && !within) { const lid = h("div", { className: "lid" }, frame.view.el); add({ key: "frame", title: "ページ枠", pick: "frame", el: lid, sheet: frame.view.sheet, edit: frame, height: frame.high, before: plan.body }); }
+    const host = s.frame && hosts.get(s.frame.index) === s, within = host && fits(s), main = host && s.frame!.index === plan.body;
+    if (host && !within) {
+      const f = s.frame!, lid = h("div", { className: "lid" }, f.view.el), pick = bandPick(plan, main ? undefined : s.band);
+      add({ key: `frame:${f.index}`, title: main ? "ヘッダーフッター" : `ヘッダーフッター: ${s.sheet.name}`, pick, el: lid, sheet: f.view.sheet, edit: f, height: f.high, ...(main && { before: plan.body }) });
+    }
     add({ key: s.kind === "body" ? `body:${list.filter((x) => x.kind === "body").indexOf(s)}` : s.kind, title: s.sheet.name, pick: s.from ? `section:${s.from.name}` : s.kind === "body" ? "default" : s.kind, ...(s.from && { from: s.from }), el: paperOf(s.sheet), sheet: s.sheet, zones: s.zones,
-      ...(first && within && { edit: frame }), before: s.kind === "history" ? find(/(改訂|変更|改定|更新)履歴/) : s.kind === "toc" ? find(/目次/) : first && within && plan.body >= 0 && hasOriginal(plan) ? plan.body : undefined });
+      bars: printed(s.sheet), ...(s.band !== undefined && { band: s.band }), ...(s.frame && { top: { sheet: s.frame.index, high: s.frame.high } }),
+      ...(within && { edit: s.frame }), before: s.kind === "history" ? find(/(改訂|変更|改定|更新)履歴/) : s.kind === "toc" ? find(/目次/) : within && main && hasOriginal(plan) ? plan.body : undefined });
   }
   return out;
 }
@@ -771,7 +804,7 @@ function drawCanvas(): void {
   const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#world [data-id]")?.dataset.id;
   cards = makeCards();
   const both = comparing && hasOriginal(plan), after = Math.max(0, ...cards.map((c) => c.box.height));
-  const rest = both ? form.sheets.map((_, i) => i).filter((i) => !cards.some((c) => c.before === i)) : [];
+  const rest = both ? form.sheets.map((_, i) => i).filter((i) => !isBandSheet(plan, i) && !cards.some((c) => c.before === i)) : [];
   const old = (i: number): Card => { const s = onPage(form.sheets[i]!); return { key: `old:${i}`, title: `元の様式: ${s.name}`, pick: `sheet:${i}`, box: { x: 0, y: after + GAP * 1.5, width: sum(s.colPx), height: sum(s.rowPx) }, el: paperOf(form.sheets[i]!), sheet: s, zones: [] }; };
   let x = 0;
   const olds: Card[] = [];
@@ -790,7 +823,7 @@ function drawCanvas(): void {
   drawRulers();
 }
 function drawCard(c: Card): HTMLElement {
-  const { edit } = c, lidded = edit && c.key.startsWith("body:"); // 本文の上に、直せるページ枠を重ねる
+  const { edit } = c, lidded = edit && c.key !== "cover" && !c.key.startsWith("frame:"), pickBar = bandPick(plan, c.band), chosen = now === pickBar || (c.band !== undefined && now === `bars:${c.band}`); // ページの上に、直せる枠を重ねる
   const el = h("div", { className: `card${now !== undefined && c.pick === framed_(now) ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key },
     h("button", { type: "button", className: "card-name", onclick: () => { if (c.from) { nth = c.from.at; choose(c.pick); const p = places(text()).filter((p) => p.name === c.from!.name)[nth]; if (p && hasPen()) toText(p.from); } else choose(c.pick); } }, c.title, c.from && h("small", {}, "セクション"), !c.from && c.pick === "default" && h("small", {}, "デフォルト")), h("div", { className: "sheet-box" }, c.el));
   Object.assign(el.style, { left: `${c.box.x}px`, top: `${c.box.y}px`, width: `${c.box.width}px`, height: `${c.box.height}px` });
@@ -805,13 +838,20 @@ function drawCard(c: Card): HTMLElement {
     } }, h("b", {}, DESIGNS[z.what]));
     at(b, z.box); el.append(b);
   });
-  if (c.key.startsWith("body:") && plan.body >= 0 && !(edit && lidded)) { // 2つ目からの章の枠。押すと、ページ枠を選ぶ
-    const first = cards.find((x) => x.edit?.index === plan.body);
-    if (first && first.key.startsWith("body:")) { const b = h("button", { type: "button", tabIndex: -1, className: `zone${now === "frame" ? " is-now" : ""}`, "aria-label": "ページ枠", onclick: () => choose("frame") }, h("b", {}, "ページ枠")); at(b, { x: 0, y: 0, width: c.box.width, height: first.edit!.high }); el.append(b); }
+  const label = pickBar === "frame" && c.band !== undefined ? "ヘッダーフッター（継承）" : "ヘッダーフッター";
+  if (c.top && c.top.high && !lidded) { // 枠を重ねていないページ。押すと、ヘッダーフッターを選ぶ
+    const b = h("button", { type: "button", tabIndex: -1, className: `zone${chosen ? " is-now" : ""}`, "aria-label": label, onclick: () => choose(pickBar) }, h("b", {}, label));
+    at(b, { x: 0, y: 0, width: c.box.width, height: c.top.high }); el.append(b);
+  }
+  if (c.bars) for (const where of ["header", "footer"] as const) { // 印刷するときに、用紙の余白に入る文字
+    const bar = c.bars[where], said = (["left", "center", "right"] as const).map((k) => bar[k].replaceAll("{{page}}", "1").replaceAll("{{pages}}", "n"));
+    if (!said.some(Boolean)) continue;
+    el.append(h("button", { type: "button", tabIndex: -1, className: `print is-${where}${chosen ? " is-now" : ""}`, title: `${where === "header" ? "ヘッダー" : "フッター"}（印刷時に、用紙の${where === "header" ? "上" : "下"}に出力）`, "aria-label": `${where === "header" ? "ヘッダー" : "フッター"}: ${said.filter(Boolean).join("、")}`, onclick: () => choose(pickBar) }, said.map((t) => h("span", {}, t))));
+    if (where === "header") el.classList.add("has-header");
   }
   if (edit) {
     if (lidded) {
-      const lid = h("div", { className: `lid${now === "frame" ? " is-now" : ""}`, title: "ページ枠", onclick: () => choose("frame") }, edit.view.el);
+      const lid = h("div", { className: `lid${chosen ? " is-now" : ""}`, title: label, onclick: () => choose(pickBar) }, edit.view.el);
       at(lid, { x: 0, y: 0, width: c.box.width, height: edit.high }); el.append(lid);
     }
     el.append(overlay(edit.view, {
@@ -842,7 +882,12 @@ function boxOf(id: Picked): Box | undefined {
     const list = zones().filter((x) => x.id === id), at = list.find(({ key }) => key === anchor) ?? list.find(({ c }) => c.from?.at === nth) ?? list[0];
     if (at) return on(at.c, at.z.box);
   }
-  if (id === "frame") { const c = cards.find((c) => c.edit?.index === plan.body); return c && on(c, { x: 0, y: 0, width: c.box.width, height: c.edit!.high }); }
+  if (id === "frame" || id.startsWith("bars:")) { // 上の余白の文字から、枠の下まで
+    const name = id === "frame" ? undefined : id.slice(5), sheet = frameFor(plan, name)?.sheet, mine = cards.filter((c) => c.bars && (name === undefined ? bandPick(plan, c.band) === "frame" : c.band === name));
+    const c = (name === undefined ? undefined : mine.find((c) => c.from?.at === nth)) ?? cards.find((c) => c.edit?.index === sheet && c.key !== "cover") ?? mine.find((c) => c.key !== "cover") ?? mine[0];
+    const up = c?.bars && Object.values(c.bars.header).some(Boolean) ? 30 : 0;
+    return c && on(c, { x: 0, y: -up, width: c.box.width, height: up + (c.top?.high || (c.edit && c.key !== "cover" ? c.edit.high : 0) || 24) });
+  }
   id = framed_(id);
   const c = cards.find((c) => c.pick === id && (!c.from || c.from.at === nth)) ?? cards.find((c) => c.pick === id);
   return c && { ...c.box };
@@ -909,7 +954,7 @@ const isPart = (id: Picked): id is string => id !== undefined && (plan.parts.som
 function remove(id: string): void {
   const i = plan.parts.findIndex((p) => p.id === id), sheet = sheetOf(plan, id);
   if (i >= 0) plan.parts.splice(i, 1); else plan.gone.push(id);
-  now = sheet === plan.cover ? "cover" : "frame";
+  now = pickOfSheet(plan, sheet) ?? "cover";
   changed(true);
   canvas.focus({ preventScroll: true });
 }
@@ -984,7 +1029,7 @@ const TOOLS: [Adding, string, string, Icon, string][] = [
 function hold(kind: Adding | undefined): void {
   inline?.done();
   kitOpen = false;
-  if (kind && !cards.some((c) => c.edit)) { say("表紙かページ枠を追加すると、パーツを配置できます"); kind = undefined; }
+  if (kind && !cards.some((c) => c.edit)) { say("表紙か、ヘッダーフッターの枠を追加すると、パーツを配置できます"); kind = undefined; }
   tool = undefined;
   if (kind === "image" || (kind && (narrow.matches || matchMedia("(pointer: coarse)").matches))) place(kind);
   else tool = kind;
@@ -993,7 +1038,7 @@ function hold(kind: Adding | undefined): void {
 type Blank<T> = T extends Part ? Omit<T, "id" | "sheet" | keyof Box> : never;
 /** パーツを置く。場所を決めていなければ、空いた所を探す */
 function place(kind: Adding, where?: { card: Card; box: Box; drawn: boolean }): void {
-  const sheet = isPart(now) ? sheetOf(plan, now) : now === "frame" ? plan.body : plan.cover;
+  const id = now as string | undefined, sheet = isPart(now) ? sheetOf(plan, now) : id === "frame" || id?.startsWith("bars:") ? frameFor(plan, id === "frame" ? undefined : id.slice(5))?.sheet ?? -1 : plan.cover;
   const card = where?.card ?? cards.find((c) => c.edit?.index === sheet) ?? cards.find((c) => c.edit);
   if (!card) return;
   const { view, index, high } = card.edit!, step = gridStep(view.sheet), snap = snapper(view.sheet);
@@ -1022,7 +1067,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (!tool || e.button || desk.hand || (e.target as Element).closest(".over")) return;
   e.preventDefault(); e.stopPropagation();
   const kind = tool, p = desk.at(e), card = cards.find(({ box: b, edit }) => edit && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + edit.high);
-  if (!card) { say("パーツは、表紙かページ枠に配置できます"); return; }
+  if (!card) { say("パーツは、表紙か、ヘッダーフッターの枠に配置できます"); return; }
   const { view, high } = card.edit!, snap = snapper(view.sheet), step = gridStep(view.sheet), local = (m: PointerEvent) => { const q = desk.at(m); return { x: Math.max(0, Math.min(view.width, q.x - card.box.x)), y: Math.max(0, Math.min(high, q.y - card.box.y)) }; };
   const from = local(e), band = h("div", { className: "band" });
   let box: Box | undefined;
@@ -1058,7 +1103,7 @@ canvas.addEventListener("click", (e) => {
 
 const api: Desk = {
   get form() { return form; }, get plan() { return plan; }, get result() { return result; }, get now() { return now; }, get comparing() { return comparing; }, get aside() { return aside; }, get post() { return post; },
-  get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get images() { return images; }, get text() { return text(); }, get former() { return before && (before.own ?? ""); },
+  get manual() { return manual; }, get own() { return own; }, get doc() { return doc; }, get name() { return nameNow(); }, get base() { return baseNow(); }, get asset() { return asset; }, get images() { return images; }, get text() { return text(); }, get former() { return before && (before.own ?? ""); },
   changed, remove, finished, toInfo,
   get place() { return nth; },
   choosePlace: pickPlace,
@@ -1083,13 +1128,16 @@ const api: Desk = {
   close() { aside = undefined; if (narrow.matches) sheetOpen = undefined; draw(); },
   /** 使うシートや枠の行数が変わったので、変数の見当を付け直す */
   again() {
-    const { samples } = plan;
+    const { samples } = plan, kept = Object.entries(plan.texts).filter(([id]) => isBandSheet(plan, Number(id.split("/")[0]))); // セクションだけの枠は、そのまま
     plan.texts = {}; plan.samples = {};
     guessTexts(form, plan);
+    Object.assign(plan.texts, Object.fromEntries(kept));
     for (const [id, v] of Object.entries(manual)) { if (v === null) delete plan.texts[id]; else plan.texts[id] = v; }
     plan.samples = { ...plan.samples, ...samples };
     changed(true);
   },
+  band(name, mode) { form = setMode(form, plan, name, mode); now = `bars:${name}`; changed(true); requestAnimationFrame(() => reveal(now)); },
+  bandFrame(name, on) { form = setFrame(form, plan, name, on); changed(true); requestAnimationFrame(() => reveal(now)); },
   turn(to) { form = turn(form, plan, to); changed(true); requestAnimationFrame(first); },
   pageOn,
   copyLook(what) {
@@ -1110,7 +1158,7 @@ const api: Desk = {
     const e = cards.find((c) => c.edit?.index === sheet)?.edit;
     if (e) return { sheet: e.view.sheet, width: e.view.width, height: e.high };
     const s = form.sheets[sheet]!;
-    return { sheet: s, width: sum(s.colPx), height: sheet === plan.body ? starts(s.rowPx)[plan.frame]! : sum(s.rowPx) };
+    return { sheet: s, width: sum(s.colPx), height: pickOfSheet(plan, sheet) ? starts(s.rowPx)[rowsIn(form, plan, sheet)]! : sum(s.rowPx) };
   },
 };
 /** 同じ名前のセクションのうち、1つを選ぶ */
@@ -1153,7 +1201,11 @@ function pageOn(page: "cover" | "frame" | "history" | "toc", on: boolean): void 
   if (page === "frame") {
     plan.body = on ? 1 : -1;
     if (on && !plan.parts.some((p) => p.sheet === 1)) { const f = frameParts(plan.look, 1, form.sheets[1]!.colPx.length); plan.frame = f.frame; plan.parts.push(...f.parts); }
-    if (plan.bars) plan.bars.header = on ? { left: "", center: "", right: "" } : { left: "{{title}} {{subtitle}}", center: "", right: "{{document_id}}" };
+    if (plan.bars) { // 枠と同じ文字が2か所に出ないようにする。自分で決めた文字は、そのまま残す
+      const usual = { left: "{{title}} {{subtitle}}", center: "", right: "{{document_id}}" }, { header } = plan.bars, same = (b: typeof usual) => (["left", "center", "right"] as const).every((k) => b[k].trim() === header[k].trim());
+      if (on && same(usual)) plan.bars.header = { left: "", center: "", right: "" };
+      if (!on && same({ left: "", center: "", right: "" })) plan.bars.header = usual;
+    }
     if (on && !plan.frame) plan.frame = 3;
   }
   now = page; aside = undefined;
@@ -1221,10 +1273,17 @@ function drawSide(): void {
 }
 /** エクスポートかアセットの欄を、右に出す。出ていれば閉じる */
 function show(what: Aside): void {
-  aside = aside === what ? undefined : what;
+  aside = aside === what ? undefined : what; asset = undefined;
   if (narrow.matches) sheetOpen = aside && "side";
   draw();
   if (aside) $("side").querySelector<HTMLElement>(".title .icon")?.focus({ preventScroll: true });
+}
+/** アセットの欄を開いて、その画像を見せる */
+function showAsset(name?: string): void {
+  aside = "assets"; asset = name;
+  if (narrow.matches) sheetOpen = "side"; else if (view === "split") panelOn = true;
+  draw();
+  if (name !== undefined) $("side").querySelector(`[data-asset="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "center" });
 }
 function drawActions(): void {
   $("actions").replaceChildren(...[
@@ -1258,11 +1317,13 @@ function endPick(): void { if (pick) comparing = compared; pick = undefined; }
 
 // 左の一覧
 
+/** ヘッダーフッターの行が入っている、折り畳みの名前 */
+const foldOf = (id: string): string => (id === "frame" ? "default" : id === "bars:cover" ? "cover" : pickOf(id.slice(5)));
 function drawTree(): void {
   const tree = $("tree"), top = tree.scrollTop, open = new Set([...tree.querySelectorAll<HTMLElement>("details[open]")].map((d) => d.dataset.name)), held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tree [data-go]")?.dataset.go;
   const lost = result?.kit.lost ?? [];
-  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", !aside && now === id && "is-now"].filter(Boolean).join(" ") },
-    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": !aside && now === id ? "true" : undefined, onclick: () => choose(id, true) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
+  const row = (id: Picked, name: string, ic: Icon, over: { note?: string; deep?: boolean; off?: boolean; on?: HTMLElement | false; now?: boolean; go?: () => void } = {}) => h("li", { className: [over.deep && "is-deep", over.off && "is-off", (over.now ?? (!aside && now === id)) && "is-now"].filter(Boolean).join(" ") },
+    h("button", { type: "button", className: "go", "data-go": id ?? "all", "aria-current": (over.now ?? (!aside && now === id)) ? "true" : undefined, onclick: over.go ?? (() => choose(id, true)) }, icon(ic), h("span", {}, name), over.note && h("em", {}, over.note)), over.on);
   const inside = (sheet: number): HTMLElement[] => {
     const list = (id: string, box: Box, el: HTMLElement) => ({ id, box, el });
     const spots = new Map(cards.find((c) => c.edit?.index === sheet)?.edit?.view.spots.map((s) => [s.id, s.box]) ?? []);
@@ -1277,37 +1338,48 @@ function drawTree(): void {
   const spots = places(text()), looks = looksOf(plan), names = [...new Set([...spots.map((p) => p.name), ...Object.keys(looks)])].filter((n) => !isReserved(n) || (n !== "toc" && n !== "revisions" && spots.some((p) => p.name === n)));
   // 中のものを選んだら、畳んであっても開く
   const within = sectionOf(now), part = isPart(now) ? sheetOf(plan, now) : undefined;
-  if (treeAt !== now) { const key = now?.startsWith("look:") ? pickOf(within!) : isZone(now) ? "default" : part === undefined ? "" : part === plan.cover ? "cover" : part === plan.body ? "frame" : ""; if (key) unfold(key, true); }
+  if (treeAt !== now) { const key = now?.startsWith("look:") ? pickOf(within!) : isZone(now) ? "default" : part === undefined ? "" : part === plan.cover ? "cover" : `bar/${pickOfSheet(plan, part)}`;
+    for (const k of key.startsWith("bar/") ? [foldOf(key.slice(4)), key] : now === "frame" || now?.startsWith("bars:") ? [foldOf(now)] : [key]) if (k) unfold(k, true); }
   const design = (name?: string) => (name === undefined ? (["h1", "h2", "h3", "body", "table"] as const) : designsOf(name)).map((what) => row(name === undefined ? what : `look:${what}:${name}`, DESIGNS[what], what === "table" ? "grid" : "text", { deep: true, note: name !== undefined && designOf(looks[name], what) ? "変更あり" : undefined }));
   /** 折り畳める行。key は、覚えておく名前 */
-  const foldable = (key: string, name: string, ic: Icon, over: Parameters<typeof row>[3], kids: HTMLElement[]) => {
-    const is = unfolded.has(key), li = row(key, name, ic, over);
+  const foldable = (key: string, name: string, ic: Icon, over: Parameters<typeof row>[3], kids: HTMLElement[], id: Picked = key) => {
+    const is = unfolded.has(key), li = row(id, name, ic, over);
     li.classList.add("is-fold");
     li.prepend(kids.length ? h("button", { type: "button", className: "fold", "data-go": `fold/${key}`, "aria-expanded": String(is), "aria-label": `${name}の中を${is ? "閉じる" : "開く"}`, onclick: () => { unfold(key, !is); drawTree(); } }, icon("fold")) : h("span", { className: "fold" }));
     return [li, ...(is ? kids : [])];
+  };
+  /** セクションのヘッダーフッター。自分の枠を持っていれば、中のパーツも出す */
+  const band = (name?: string): HTMLElement[] => {
+    const id = name === undefined ? "frame" : `bars:${name}`, mode = name === undefined ? undefined : modeOf(plan, name), f = name === undefined ? frameFor(plan, undefined) : mode === "own" ? frameFor(plan, name) : undefined;
+    const list = foldable(`bar/${id}`, "ヘッダーフッター", "head", { note: mode && { default: "継承", own: "個別", none: "なし" }[mode], off: mode === "none" }, f ? inside(f.sheet).map((li) => { li.classList.add("is-deeper"); return li; }) : [], id);
+    list[0]!.classList.add("is-sub");
+    return list;
   };
   const sections = names.flatMap((n) => {
     const mine = spots.filter((p) => p.name === n), id = `section:${n}`;
     return foldable(id, labelFor(n, spots, looks[n]), "page", { note: mine.length > 1 ? `${mine.length} ページ` : mine.length ? undefined : "未使用", off: !mine.length }, [
       ...(mine.length > 1 ? mine.map((p, i) => h("li", { className: `is-deep${!aside && now === id && nth === i ? " is-here" : ""}` }, h("button", { type: "button", className: "go", "data-go": `${id}/${i}`, onclick: () => pickPlace(n, i) }, icon("page"), h("span", {}, p.head?.text || `${i + 1}ページ目`)))) : []),
-      ...design(n)]);
+      ...band(n), ...design(n)]);
   });
+  const pics = assetRows({ text: text(), images, plan, form });
   const on = (page: "cover" | "frame" | "history" | "toc", name: string, is: boolean) => toggle(name, is, (v) => pageOn(page, v));
   const group = (title: HTMLElement | string, ...kids: (HTMLElement | HTMLElement[] | false)[]) => h("section", {}, h("h2", {}, title), h("ul", {}, ...kids));
   const keys = ["cover", "history", "toc", "default", ...names.map((n) => `section:${n}`)], some = keys.some((k) => unfolded.has(k));
   const all = h("button", { type: "button", className: "all", "data-go": "fold-all", onclick: () => { for (const k of keys) unfold(k, !some); drawTree(); } }, some ? "すべて閉じる" : "すべて開く");
   tree.replaceChildren(
     h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }),
-      h("li", { className: aside === "assets" ? "is-now" : "" }, h("button", { type: "button", className: "go", "data-go": "assets", "aria-pressed": String(aside === "assets"), onclick: () => show("assets") }, icon("image"), h("span", {}, "アセット"), h("em", {}, Object.keys(images).length ? `画像 ${Object.keys(images).length}` : "画像"))),
-      ...(plan.body < 0 ? [row("frame", "ページ枠", "head", { off: true, on: base && on("frame", "ページ枠", false) })] : foldable("frame", "ページ枠", "head", { on: base && on("frame", "ページ枠", true) }, inside(plan.body)))),
+      ...foldable("assets", "アセット", "image", { note: pics.length ? `${pics.length}` : "なし", now: aside === "assets" && asset === undefined, go: () => (aside === "assets" && asset !== undefined ? showAsset() : show("assets")) }, pics.map(({ name, note, el, part }) => {
+        const is = part ? !aside && now === part : aside === "assets" && asset === name;
+        return h("li", { className: `is-deep is-asset${is ? " is-now" : ""}` }, h("button", { type: "button", className: "go", title: name, "data-go": `asset/${part ?? name}`, onclick: () => (part ? choose(part, true) : showAsset(name)) }, h("i", {}, el ?? icon("image")), h("span", {}, name), note && h("em", {}, note)));
+      }))),
     h("section", {}, h("div", { className: "bar" }, h("h2", {}, "セクション"), all), h("ul", {},
-      ...foldable("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }, plan.cover >= 0 ? inside(plan.cover) : []),
-      ...foldable("history", "変更履歴", "list", { off: !history.use, on: on("history", "変更履歴", history.use) }, history.use ? design("revisions") : []),
-      ...foldable("toc", "目次", "list", { off: !toc.use, on: on("toc", "目次", toc.use) }, toc.use ? design("toc") : []),
-      ...foldable("default", "デフォルト", "page", { note: "ほかの章" }, design()),
+      ...foldable("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }, plan.cover >= 0 ? [...band("cover"), ...inside(plan.cover)] : []),
+      ...foldable("history", "変更履歴", "list", { off: !history.use, on: on("history", "変更履歴", history.use) }, history.use ? [...band("revisions"), ...design("revisions")] : []),
+      ...foldable("toc", "目次", "list", { off: !toc.use, on: on("toc", "目次", toc.use) }, toc.use ? [...band("toc"), ...design("toc")] : []),
+      ...foldable("default", "デフォルト", "page", { note: "ほかの章" }, [...band(), ...design()]),
       ...sections,
       h("li", { className: `is-add${aside === "sections" ? " is-now" : ""}` }, h("button", { type: "button", className: "go", "data-go": "sections", "aria-pressed": String(aside === "sections"), onclick: () => show("sections") }, icon("add"), h("span", {}, "セクションを追加"))))),
-    ...(!hasOriginal(plan) ? [] : [group("元の様式", ...form.sheets.map((s, i) => row(`sheet:${i}`, s.name, "page", { note: i === plan.cover ? "表紙" : i === plan.body ? "ページ枠" : undefined })))]),
+    ...(!hasOriginal(plan) ? [] : [group("元の様式", ...form.sheets.flatMap((s, i) => (isBandSheet(plan, i) ? [] : [row(`sheet:${i}`, s.name, "page", { note: i === plan.cover ? "表紙" : i === plan.body ? "ヘッダーフッター" : undefined })])))]),
   );
   for (const d of tree.querySelectorAll("details")) if (open.has(d.dataset.name)) d.open = true;
   tree.scrollTop = top;
@@ -1435,8 +1507,8 @@ $("md-open").addEventListener("click", () => mdPicker.click());
 /** ドロップしたら何が起きるかを、重ねて見せる */
 function drawDropping(): void {
   const rows: [string, string][] = $("work").hidden ? [[".md", "仕様書として開く"], [".xlsx", "様式をインポート"], [".zip", "ドラフトかテーマを開く"]]
-    : doc ? [[".md", "原稿を置き換える"], ["画像", "原稿に追加"], [".xlsx", "様式をテーマとして使う"], [".zip", "テーマなら使う、ドラフトなら開く"]]
-      : [[".md", "プレビューの原稿に使う"], [".xlsx", "様式をインポート"], [".zip", "ドラフトかテーマを開く"]];
+    : doc ? [[".md", "原稿を置き換える"], ["画像", "アセットに追加"], [".xlsx", "様式をテーマとして使う"], [".zip", "テーマなら使う、ドラフトなら開く"]]
+      : [[".md", "プレビューの原稿に使う"], ["画像", "アセットに追加"], [".xlsx", "様式をインポート"], [".zip", "ドラフトかテーマを開く"]];
   $("dropping").firstElementChild!.replaceChildren(...rows.flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]));
 }
 addEventListener("dragover", (e) => {
@@ -1451,8 +1523,7 @@ addEventListener("drop", (e) => {
   if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
   if (document.querySelector("dialog[open]")) return;
-  const toList = aside === "assets" && Boolean((e.target as Element).closest?.("#side")); // アセットの欄に落とした画像は、一覧に足すだけにする
-  void dropped(e.dataTransfer).then((files) => (toList && files.length && files.every((f) => sort([f]).images.length) ? addImages(files, "list") : openFiles(files)));
+    void dropped(e.dataTransfer).then((files) => openFiles(files));
 });
 narrow.addEventListener("change", () => { if (!$("work").hidden) { sheetOpen = undefined; draw(); requestAnimationFrame(first); } });
 let wide = 0;

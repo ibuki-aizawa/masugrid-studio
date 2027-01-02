@@ -34,7 +34,7 @@ title: 予約
 test("キャンバスの場所と原稿の行が、どちらからもたどれる", async () => {
   const xlsx = await convert(MD, { theme: "theme.yaml", loadFile: async () => theme }), bodies = readSheets(xlsx).filter((s) => /申請|承認/.test(s.name));
   assert.equal(bodies.length, 2);
-  const zones = regions(bodies, MD, 0).flat(), lines = MD.split("\n"), find = (s: string, from = 0) => lines.findIndex((l, i) => i >= from && l.includes(s));
+  const zones = regions(bodies, MD, []).flat(), lines = MD.split("\n"), find = (s: string, from = 0) => lines.findIndex((l, i) => i >= from && l.includes(s));
   const heads = zones.filter((z) => z.what === "h2");
   assert.deepEqual(heads.map((z) => z.line), [find("## 画面"), find("## 画面", find("# 承認"))]); // 同じ見出しが2つあっても取り違えない
   const table = zones.find((z) => z.what === "table")!;

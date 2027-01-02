@@ -1,4 +1,4 @@
-// 直している途中の表紙とページ枠を描く。Excel を作り直すのを待たずに、今のパーツをそのまま見せる。
+// 直している途中の表紙と枠を描く。Excel を作り直すのを待たずに、今のパーツをそのまま見せる。
 import { items, itemId, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
 import { current, expand, frameOf, type Box, type Part } from "../src/parts.ts";

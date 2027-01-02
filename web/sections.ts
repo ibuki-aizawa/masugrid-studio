@@ -1,6 +1,8 @@
 // セクションの欄。追加する種類の一覧と、選んだセクションの見た目と場所。
+import { dropBand } from "../src/bands.ts";
 import { addSection, designOf, DESIGNS, designsOf, dropSection, isReserved, labelFor, looksOf, moveSection, places, presetOf, PRESETS, WORDS, type Place, type Preset, type SectionColumn, type SectionLook } from "../src/sections.ts";
 import { check, field, h, icon, seg, select, stepper, toggle } from "./dom.ts";
+import { bandRow } from "./bands.ts";
 import { button, head, part, type Desk } from "./panels.ts";
 
 const pageName = (p: Place, n: number) => p.head?.text || `${n + 1}ページ目`;
@@ -81,6 +83,7 @@ export function section(d: Desk, name: string): HTMLElement[] {
     mine.length > 1 && part(h("h3", {}, "ページ"), h("ul", { className: "places" }, mine.map((p, i) => h("li", {}, h("button", { type: "button", "aria-current": i === at ? "true" : undefined, "data-hold": `place/${i}`, onclick: () => d.choosePlace(name, i) }, pageName(p, i)))))),
     here ? moves(d, here, mine.length > 1 ? "選んだページ" : "内容")
       : part(h("div", { className: "row" }, button("原稿に追加", more, "primary"))),
+    bandRow(d, name),
     designs(d, name),
     part(h("h3", {}, "番号と目次"), check("見出しに番号を付ける", look.numbering ?? true, (v) => set({ numbering: v ? undefined : false })), check("目次に載せる", look.toc ?? true, (v) => set({ toc: v ? undefined : false }))),
     labels.length > 0 && part(h("h3", {}, "表の列"), h("p", { className: "hint" }, "列は原稿の表から読み取ります。幅はセルの数で、空欄なら自動です"),
@@ -91,6 +94,6 @@ export function section(d: Desk, name: string): HTMLElement[] {
           select([["left", "左"], ["center", "中央"], ["right", "右"]], c.align ?? "left", (v) => fix(l, { align: v as SectionColumn["align"] }), { "aria-label": `「${l}」の揃え` }));
       })), stepper("行数（空行を含む）", look.rows ?? 0, [0, 100], (v) => set({ rows: v || undefined }))),
     part(h("div", { className: "row tight" }, here && button("同じ形のページを追加", more), here && button(mine.length > 1 ? "このページを削除" : "原稿から削除", () => d.edit(dropSection(d.text, here), `「${pageName(here, at)}」を原稿から削除しました`, mine.length > 1 ? { name, at: Math.max(0, at - 1) } : undefined)),
-      !here && button("テーマから削除", () => { delete looks[name]; d.choose(undefined); d.changed(true); }))),
+      !here && button("テーマから削除", () => { delete looks[name]; dropBand(d.plan, name); d.choose(undefined); d.changed(true); }))),
   ].filter((x) => x instanceof HTMLElement);
 }

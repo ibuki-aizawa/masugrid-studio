@@ -28,6 +28,9 @@ export function frameFor(plan: Plan, name: string | undefined): { sheet: number;
 /** ヘッダーフッターを直す所の id。継承しているなら、デフォルトのもの */
 export const bandPick = (plan: Plan, name: string | undefined): string => (name === undefined || modeOf(plan, name) === "default" ? "frame" : `bars:${name}`);
 
+/** パーツやセルを置いたシートの、ヘッダーフッターの id。表紙なら undefined */
+export const pickOfSheet = (plan: Plan, sheet: number): string | undefined => { const b = bandOf(plan, sheet); return b !== undefined ? `bars:${b}` : sheet === plan.body ? "frame" : undefined; };
+
 const EMPTY = (): Bar => ({ left: "", center: "", right: "" });
 /** Excel のヘッダーとフッターの書き方から、左、中央、右の文字を取り出す。書体や大きさの指定は除く */
 export function readBar(raw: string | undefined): Bar {
@@ -86,7 +89,7 @@ export function setMode(form: Form, plan: Plan, name: string, mode: Mode): Form 
 export function setFrame(form: Form, plan: Plan, name: string, on: boolean): Form {
   const band = plan.bands![name]!;
   if (!on) { plan.parts = plan.parts.filter((p) => p.sheet !== band.sheet); delete band.sheet; delete band.frame; return form; }
-  return plan.body >= 0 ? cloneFrame(form, plan, name, band) : newFrame(form, plan, name, band);
+  return plan.body >= 0 ? cloneFrame(form, plan, name, band) : plan.base ? newFrame(form, plan, name, band) : form;
 }
 /** セクションをテーマから外したとき */
 export function dropBand(plan: Plan, name: string): void {

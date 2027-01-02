@@ -2,6 +2,7 @@
 import { strToU8, zipSync } from "fflate";
 import { xlsxName } from "../masugrid/web/filename.ts";
 import { placeholders, TEMPLATE, type Kit } from "../src/build.ts";
+import type { Mode } from "../src/bands.ts";
 import { guessLeft, hasOriginal, items, type Item, type Plan } from "../src/guess.ts";
 import { exampleOf, labelOf, used } from "../src/keys.ts";
 import { areaOf, clamp, lift, partId, type ImagePart, type Part } from "../src/parts.ts";
@@ -11,6 +12,7 @@ import { mainColor, recolor, type Orientation, type Start } from "../src/scratch
 import { designOf, DESIGNS, labelFor, looksOf, places, setDesign, writeToc, dropSection, type Design } from "../src/sections.ts";
 import { guessLook, type Column } from "../src/style.ts";
 import { partName } from "./compose.ts";
+import { band, bandFor, bandRow } from "./bands.ts";
 import { assets } from "./assets.ts";
 import { adding, designs, moves, section } from "./sections.ts";
 import { check, color, field, h, icon, maybeColor, segRow, select, stepper } from "./dom.ts";
@@ -80,6 +82,11 @@ export interface Desk {
   /** 変数の見当を付け直す */
   again(): void;
   turn(to: Orientation): void;
+  /** アセットの欄で、いま見ている画像 */
+  readonly asset: string | undefined;
+  /** セクションのヘッダーフッターを、継承、個別、なしに切り替える */
+  band(name: string, mode: Mode): void;
+  bandFrame(name: string, on: boolean): void;
   pageOn(page: "cover" | "frame" | "history" | "toc", on: boolean): void;
   remove(id: string): void;
   /** 様式の中の実例から、見た目を写す */
@@ -105,10 +112,11 @@ export function panel(d: Desk): HTMLElement[] {
   const { now } = d;
   if (!now) return whole(d);
   if (now.startsWith("sheet:")) return roles(d, Number(now.slice(6)));
+  if (now.startsWith("bars:")) return bandFor(d, now.slice(5));
   if (now.startsWith("section:")) return section(d, now.slice(8));
   const own = /^look:(\w+):([^]*)$/.exec(now), design = { body, table, titles, h1: (x: Desk, n?: string) => heading(x, 0, n), h2: (x: Desk, n?: string) => heading(x, 1, n), h3: (x: Desk, n?: string) => heading(x, 2, n) } as Record<string, (d: Desk, name?: string) => HTMLElement[]>;
   if (own) return design[own[1]!]!(d, own[2]);
-  return ({ cover, frame, history, toc, default: normal, ...design } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
+  return ({ cover, frame: band, history, toc, default: normal, ...design } as Record<string, (d: Desk) => HTMLElement[]>)[now]?.(d) ?? selected(d, now) ?? whole(d);
 }
 
 // ---- パーツと、インポートした様式のセル
@@ -169,7 +177,7 @@ export function setText(d: Desk, item: Item, v: string): void {
 const COLORS: [string, string][] = [["1F3864", "紺"], ["1F5FB0", "青"], ["17645A", "深い緑"], ["7A1F2B", "えんじ"], ["4B2E83", "紫"], ["8A4B14", "茶"], ["262626", "墨"]];
 
 function whole(d: Desk): HTMLElement[] {
-  const { form, plan } = d, { look, bars } = plan, keys = [...new Set(["title", ...placeholders(form, plan)])];
+  const { form, plan } = d, { look } = plan, keys = [...new Set(["title", ...placeholders(form, plan)])];
   return [
     head("テーマ全体", "すべてのページに反映されます。キャンバスやレイヤーで選択すると、そのプロパティに切り替わります"),
     ...(d.comparing ? differences(d) : []),
@@ -179,10 +187,7 @@ function whole(d: Desk): HTMLElement[] {
       color("カスタムカラー", mainColor(plan), (v) => { recolor(plan, v); d.changed(true); }), h("p", { className: "hint" }, "章の見出しの色です。同じ系統の色も、表紙と一緒に変わります")),
     part(h("h3", {}, "フォント"), field("すべてのテキスト", select([...new Set([look.font, ...FONTS])].map((f) => [f, f]), look.font, (v) => { look.font = v; d.changed(); }))),
     Boolean(plan.base) && part(h("h3", {}, "用紙"), segRow("向き", [["縦", "portrait"], ["横", "landscape"]] as const, form.sheets[0]!.orientation, (v) => { if (v !== form.sheets[0]!.orientation) d.turn(v); })),
-    bars && fold("bars", "ヘッダーとフッター", undefined, h("p", { className: "hint" }, "印刷時に、用紙の上と下に出力します。キャンバスには表示されません。{{title}} のような変数と、ページ番号の {{page}}、総ページ数の {{pages}} が使えます"),
-      ([["header", "上"], ["footer", "下"]] as const).map(([bar, name]) => ([["left", "左"], ["center", "中央"], ["right", "右"]] as const).map(([at, where]) =>
-        field(`${name}の${where}`, h("input", { value: bars[bar][at], className: "half", oninput: (e: Event) => { bars[bar][at] = (e.target as HTMLInputElement).value; d.changed(); } }), true)))),
-    d.own !== undefined ? part(h("h3", {}, "文書情報"), h("p", { className: "hint" }, "題名、作成者、文書番号などです。表紙やページ枠に入ります"), h("div", { className: "row tight" }, button("文書情報を編集", () => d.toInfo()))) : fold("values", "変数のサンプル値", `${keys.length} 個`, h("p", { className: "hint" }, "プレビュー用の値です。実際の文書では、Markdown の front matter に書きます"), h("div", { className: "values" }, keys.flatMap((k) => [
+    d.own !== undefined ? part(h("h3", {}, "文書情報"), h("p", { className: "hint" }, "題名、作成者、文書番号などです。表紙やヘッダーフッターに入ります"), h("div", { className: "row tight" }, button("文書情報を編集", () => d.toInfo()))) : fold("values", "変数のサンプル値", `${keys.length} 個`, h("p", { className: "hint" }, "プレビュー用の値です。実際の文書では、Markdown の front matter に書きます"), h("div", { className: "values" }, keys.flatMap((k) => [
       h("label", { htmlFor: `v-${k}` }, labelOf(k), h("small", {}, k)),
       h("input", { id: `v-${k}`, value: plan.samples[k] || exampleOf(k), oninput: (e: Event) => { plan.samples[k] = (e.target as HTMLInputElement).value; d.changed(); } }),
     ]))),
@@ -222,6 +227,7 @@ function cover(d: Desk): HTMLElement[] {
     part(h("h3", {}, "印刷範囲"), h("p", { className: "hint" }, auto ? "用紙の1ページ分に合わせています。内容が少なくても、ページの下端までが範囲です" : "この範囲を、1ページに収めて印刷します"),
       stepper("縦（行）", area.rows, [5, 300], (rows) => set({ rows })), stepper("横（列）", area.cols, [5, 150], (cols) => set({ cols })),
       !auto && h("div", { className: "row" }, button("1ページ分に戻す", () => { delete plan.area[sheet]; d.changed(true); }))),
+    bandRow(d, "cover"),
     info(d, "題名や作成者は、原稿の文書情報から入ります"),
   ];
 }
@@ -232,15 +238,6 @@ const gaps = (d: Desk) => [
   stepper("左の余白（セル）", d.plan.left, [0, 20], (v) => { d.plan.left = v; d.changed(); }),
   stepper("右の余白（セル）", d.plan.right, [0, 20], (v) => { d.plan.right = v; d.changed(); }),
 ];
-function frame(d: Desk): HTMLElement[] {
-  const { form, plan } = d;
-  if (plan.body < 0) return off(d, "ページ枠", "文書名や文書番号を、各ページの上部に枠で出力します。追加しないときは、ヘッダーに印刷します", "frame");
-  const rows = form.sheets[plan.body]!.rowPx.length;
-  return [
-    head("ページ枠", "各ページの上部に出力します。1か所を編集すると、すべてのページに反映されます"),
-    part(h("h3", {}, "枠のサイズ"), plan.base ? stepper("高さ（行）", plan.frame, [1, 15], (v) => { plan.frame = v; d.changed(); }) : stepper("高さ（行）", plan.frame, [0, Math.min(40, rows - 1)], (v) => { plan.frame = v; if (plan.more) d.changed(); else d.again(); })),
-  ];
-}
 /** 付けていないページ */
 const off = (d: Desk, title: string, note: string, page: Parameters<Desk["pageOn"]>[0]): HTMLElement[] => [
   head(title, note), part(d.plan.base || page === "history" || page === "toc" ? h("div", { className: "row" }, button(`${title}を追加`, () => d.pageOn(page, true), "primary")) : h("p", { className: "hint" }, hasOriginal(d.plan) ? `左の「元の様式」から、${title}に使うシートを選んでください` : `開いたテーマに${title}が含まれていないため、追加できません`)),
@@ -253,7 +250,7 @@ function history(d: Desk): HTMLElement[] {
   const { history } = d.plan.look, here = written(d, "revisions");
   if (!history.use) return off(d, "変更履歴", "いつ、誰が、どこを変えたかの表です。原稿に書いた履歴を出力します", "history");
   return [reservedHead("変更履歴", "いつ、誰が、どこを変えたかの表です。内容は原稿の表で、「文書情報」の欄でも編集できます", '<section class="revisions">'), info(d, "変更履歴の行は、文書情報で追加します"),
-    ...(here && d.own !== undefined ? [moves(d, here, "場所")] : []), designs(d, "revisions"), rename(d, history),
+    ...(here && d.own !== undefined ? [moves(d, here, "場所")] : []), bandRow(d, "revisions"), designs(d, "revisions"), rename(d, history),
     part(h("h3", {}, "表の列"), stepper("行数（空行を含む）", history.rows, [0, 60], (v) => { history.rows = v; d.changed(); }), columns(d))];
 }
 function toc(d: Desk): HTMLElement[] {
@@ -262,7 +259,7 @@ function toc(d: Desk): HTMLElement[] {
   return [reservedHead("目次", here ? "見出しから自動生成します。場所は、原稿に書いた所です" : "見出しから自動生成します。原稿に書かなくても、最初の章の前に付きます", '<section class="toc">'),
     ...(d.own === undefined ? [] : here ? [moves(d, here, "場所"), part(h("div", { className: "row tight" }, button("自動の場所に戻す", () => d.edit(dropSection(d.text, here), "目次を自動の場所に戻しました", { name: "toc", at: 0 }))))]
       : [part(h("h3", {}, "場所"), h("p", { className: "hint" }, "場所を変えたり、文章を足したりするときは、原稿に書き出します"), h("div", { className: "row tight" }, button("原稿に書き出す", () => { const made = writeToc(d.text); d.edit(made.md, "目次を原稿に書き出しました", { name: "toc", at: 0, line: made.line }); })))]),
-    designs(d, "toc"), rename(d, toc)];
+    bandRow(d, "toc"), designs(d, "toc"), rename(d, toc)];
 }
 export const link = (d: Desk, to: Pick, label: string) => h("button", { type: "button", className: "link", onclick: () => d.choose(to) }, label);
 
@@ -284,7 +281,7 @@ function dress<T extends object>(d: Desk, what: Design, base: T, name: string | 
   };
 }
 function normal(d: Desk): HTMLElement[] {
-  return [head("デフォルト", "どのセクションにも入れていない章に使います。セクションで変えていない項目も、ここと同じになります"), designs(d), ...(d.plan.body >= 0 ? [part(h("h3", {}, "余白"), gaps(d))] : [])];
+  return [head("デフォルト", "どのセクションにも入れていない章に使います。セクションで変えていない項目も、ここと同じになります"), bandRow(d), designs(d), ...(d.plan.body >= 0 ? [part(h("h3", {}, "余白"), gaps(d))] : [])];
 }
 function body(d: Desk, name?: string): HTMLElement[] {
   const { look } = d.plan, base: { size: number; color: string; font?: string } = name === undefined ? look : { size: look.size, color: look.color };
@@ -344,7 +341,7 @@ function columns(d: Desk): HTMLElement {
 function roles(d: Desk, sheet: number): HTMLElement[] {
   const { form, plan } = d, s = form.sheets[sheet];
   if (!s) return whole(d);
-  const use = select([["cover", "表紙"], ["body", "ページ枠（各ページの上部）"], ["", "使わない（スタイルの参照元だけ）"]], sheet === plan.cover ? "cover" : sheet === plan.body ? "body" : "", (v) => {
+  const use = select([["cover", "表紙"], ["body", "ヘッダーフッターの枠（各ページの上部）"], ["", "使わない（スタイルの参照元だけ）"]], sheet === plan.cover ? "cover" : sheet === plan.body ? "body" : "", (v) => {
     if (plan.cover === sheet) plan.cover = -1;
     if (plan.body === sheet) { plan.body = -1; plan.frame = 0; }
     if (v === "cover") plan.cover = sheet;
@@ -407,7 +404,7 @@ function output(d: Desk): HTMLElement[] {
     head("エクスポート", `「${d.name}」を、いまの原稿と見た目で出力します`, close),
     part(excel(true), one, h("div", { className: "row tight" }, put(Object.keys(d.images).some((k) => pictures(d.own ?? "").some((p) => nameOf(p) === k)) ? "原稿と画像をエクスポート（zip）" : "原稿をエクスポート（.md）", "", one, () => bundle(d.base, d.own ?? "", d.images)))),
     ...(notes ? [notes] : []),
-    fold("theme-out", "テーマをエクスポート", undefined, h("p", { className: "hint" }, "この見た目を、CLI で使ったり、人に渡したりできます。同封する sample.md は見本で、この仕様書の内容は入りません。表紙やページ枠に直接書いたテキストは入ります。"),
+    fold("theme-out", "テーマをエクスポート", undefined, h("p", { className: "hint" }, "この見た目を、CLI で使ったり、人に渡したりできます。同封する sample.md は見本で、この仕様書の内容は入りません。表紙やヘッダーフッターに直接書いたテキストは入ります。"),
       field("テーマ名", h("input", { value: plan.name, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) plan.name = v; d.changed(true); } })),
       h("div", { className: "row" }, zip(false)), two, files, h("h3", { className: "later" }, "使い方"), ...usage),
     fold("post-out", "テーマギャラリーに投稿", undefined, ...post),
@@ -416,7 +413,7 @@ function output(d: Desk): HTMLElement[] {
   return [
     head("エクスポート", `「${plan.name}」のテーマです。テーマ名は、左上で変更できます`, close),
     part(zip(true), two,
-      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とページ枠、sample.md は見本の原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`), files),
+      h("p", { className: "hint" }, `theme.yaml はスタイルの設定、template.xlsx は表紙とヘッダーフッターの枠、sample.md は見本の原稿です。個別にもエクスポートできます。zip は、左上のメニューの「ファイルを開く」で開くと、もう一度編集できます${d.own === undefined ? "" : "。sample.md には、いまの原稿がそのまま入ります。テーマを人に渡すときは、内容を確認してください"}`), files),
     part(h("h3", {}, "Excel"), h("p", { className: "hint" }, "いまプレビューしている内容を、Excel にします。"), h("div", { className: "row tight" }, excel(false), button("このテーマで仕様書を書く", () => d.another()))),
     part(h("h3", {}, "使い方"), ...usage),
     ...(notes ? [notes] : []),
