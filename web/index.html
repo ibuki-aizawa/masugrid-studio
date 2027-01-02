@@ -16,7 +16,7 @@
 <body>
 <header class="top">
   <div class="top-row">
-    <h1 class="logo" aria-label="Masugrid Studio"><span aria-hidden="true"><b>M</b><b>a</b><b>s</b><b>u</b><b>g</b><b>r</b><b>i</b><b>d</b></span><span aria-hidden="true"><b></b><b>S</b><b>t</b><b>u</b><b>d</b><b>i</b><b>o</b><b></b></span></h1>
+    <a class="logo" href="./" aria-label="Masugrid Studio"><span aria-hidden="true"><b>M</b><b>a</b><b>s</b><b>u</b><b>g</b><b>r</b><b>i</b><b>d</b></span><span aria-hidden="true"><b></b><b>S</b><b>t</b><b>u</b><b>d</b><b>i</b><b>o</b><b></b></span></a>
     <nav class="top-nav" aria-label="Masugrid のサイト">
       <a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>
       <a href="https://ibuki-aizawa.github.io/masugrid-themes/">テーマギャラリー</a>
@@ -28,60 +28,66 @@
   </div>
 </header>
 
-<main class="wrap">
-  <section class="home" id="home">
-    <p class="motto"><span>仕様書デザインを楽しく。</span><span>再現性の維持はお任せください。</span></p>
-    <p class="lead">Markdown で書いた仕様書を、Excel 方眼紙にエクスポートします。原稿と見た目を、同じ画面で編集できます。</p>
-    <section class="again" id="again" aria-label="ドラフト" hidden></section>
-    <p class="gone" id="gone" role="status" tabindex="-1"></p>
-    <section class="panel entry">
-      <div class="entry-head">
-        <h2>新規作成</h2>
-        <div id="side-of"></div>
-        <p id="making-note"></p>
-      </div>
-      <div class="open" id="md-entry">
-        <button type="button" class="button" id="md-open">.md を開く</button>
-        <p class="hint">書いてある原稿から始めるときは、.md をここにドロップしても開けます。スタイルはあとで変更できます。</p>
-      </div>
-      <ul class="starts" id="starts"></ul>
-    </section>
-    <section class="panel entry">
-      <div class="entry-head">
-        <h2>様式をインポート</h2>
-        <p>お客様や会社の Excel の様式（.xlsx）から、表紙、ヘッダーフッター、見出しと表のスタイルを検出します。そのスタイルで、テーマも仕様書も作れます。</p>
-        <p class="hint">様式はこのブラウザーの中だけで処理し、サーバーには送信しません。編集を始めると、続きから編集できるように、様式もブラウザーに保存します。</p>
-      </div>
-      <div class="open">
-        <button type="button" class="button primary" id="open">様式をインポート</button>
-        <button type="button" class="button" id="example">サンプル様式で試す</button>
-        <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-        <p class="refused" id="refused" role="status"></p>
+<main>
+  <div id="home">
+    <section class="hero">
+      <div class="wrap">
+        <h1><span>仕様書デザインを楽しく。</span><span><span>再現性の維持は</span><span>お任せください。</span></span></h1>
+        <p class="lead"><span>Markdown で書いた仕様書を、Excel 方眼紙にエクスポートします。</span><span>原稿と見た目を、同じ画面で編集できます。</span></p>
       </div>
     </section>
-    <section class="after" aria-label="ファイルを開く">
-      <h2>ファイルを開く</h2>
-      <p>Studio で保存した zip を開いて、続きを編集します。ドラフトも、エクスポートしたテーマも、.md も、ここから開けます。</p>
-      <div class="row">
-        <button type="button" class="button" id="file-open">ファイルを開く</button>
-        <input type="file" id="any-picker" accept=".md,.markdown,.txt,text/markdown,text/plain,.zip,application/zip,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*" multiple hidden>
-        <input type="file" id="md-picker" accept=".md,.markdown,.txt,text/markdown,text/plain,image/*" multiple hidden>
-      </div>
-      <p class="refused" id="file-refused" role="status"></p>
-      <p class="hint">Mac の Safari で zip がフォルダーに展開されたときは、そのフォルダーを Finder で圧縮すると開けます。</p>
-    </section>
-    <section class="after" aria-label="ドラフトの自動保存">
-      <h2>ドラフトの自動保存</h2>
-      <p>編集するたびに、ドラフトをこのブラウザーに自動保存します。ページを閉じても、ここから続けられます。原稿、画像、インポートした様式も一緒に保存するので、共用の PC では、使い終わったら削除してください。</p>
-      <p>ブラウザーのデータを消去すると、ドラフトもなくなります。Safari では、7日ほど使わないと消えることがあります。長く保管するときや、別のデバイスで続けるときは、編集画面の左上のメニューにある「ドラフトをファイルに保存」を使ってください。</p>
-      <p class="error" id="keep-off" hidden>このブラウザーでは、自動保存できません。閉じる前に、ファイルに保存してください。</p>
-    </section>
-    <section class="after" aria-label="エクスポートされるファイル">
-      <h2>エクスポートされるファイル</h2>
-      <p>仕様書は .xlsx と .md でエクスポートします。テーマは theme.yaml と template.xlsx の2つです。<a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>や CLI の Masugrid で原稿と一緒に指定すると、そのスタイルの Excel になります。</p>
-      <p>公開したいテーマは、<a href="https://ibuki-aizawa.github.io/masugrid-themes/">テーマギャラリー</a>に投稿できます。</p>
-    </section>
-  </section>
+    <div class="wrap home">
+      <section class="again" id="again" aria-label="ドラフト" hidden></section>
+      <p class="gone" id="gone" role="status" tabindex="-1"></p>
+      <section class="panel entry">
+        <div class="entry-head">
+          <h2>新規作成</h2>
+          <div id="side-of"></div>
+          <p id="making-note"></p>
+        </div>
+        <div class="open" id="md-entry">
+          <button type="button" class="button" id="md-open">.md を開く</button>
+          <p class="hint">書いてある原稿から始めるときは、.md をここにドロップしても開けます。スタイルはあとで変更できます。</p>
+        </div>
+        <ul class="starts" id="starts"></ul>
+      </section>
+      <section class="panel entry">
+        <div class="entry-head">
+          <h2>様式をインポート</h2>
+          <p>お客様や会社の Excel の様式（.xlsx）から、表紙、ヘッダーフッター、見出しと表のスタイルを検出します。そのスタイルで、テーマも仕様書も作れます。</p>
+          <p class="hint">様式はこのブラウザーの中だけで処理し、サーバーには送信しません。編集を始めると、続きから編集できるように、様式もブラウザーに保存します。</p>
+        </div>
+        <div class="open">
+          <button type="button" class="button primary" id="open">様式をインポート</button>
+          <button type="button" class="button" id="example">サンプル様式で試す</button>
+          <input type="file" id="picker" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+          <p class="refused" id="refused" role="status"></p>
+        </div>
+      </section>
+      <section class="after" aria-label="ファイルを開く">
+        <h2>ファイルを開く</h2>
+        <p>Studio で保存した zip を開いて、続きを編集します。ドラフトも、エクスポートしたテーマも、.md も、ここから開けます。</p>
+        <div class="row">
+          <button type="button" class="button" id="file-open">ファイルを開く</button>
+          <input type="file" id="any-picker" accept=".md,.markdown,.txt,text/markdown,text/plain,.zip,application/zip,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*" multiple hidden>
+          <input type="file" id="md-picker" accept=".md,.markdown,.txt,text/markdown,text/plain,image/*" multiple hidden>
+        </div>
+        <p class="refused" id="file-refused" role="status"></p>
+        <p class="hint">Mac の Safari で zip がフォルダーに展開されたときは、そのフォルダーを Finder で圧縮すると開けます。</p>
+      </section>
+      <section class="after" aria-label="ドラフトの自動保存">
+        <h2>ドラフトの自動保存</h2>
+        <p>編集するたびに、ドラフトをこのブラウザーに自動保存します。ページを閉じても、ここから続けられます。原稿、画像、インポートした様式も一緒に保存するので、共用の PC では、使い終わったら削除してください。</p>
+        <p>ブラウザーのデータを消去すると、ドラフトもなくなります。Safari では、7日ほど使わないと消えることがあります。長く保管するときや、別のデバイスで続けるときは、編集画面の左上のメニューにある「ドラフトをファイルに保存」を使ってください。</p>
+        <p class="error" id="keep-off" hidden>このブラウザーでは、自動保存できません。閉じる前に、ファイルに保存してください。</p>
+      </section>
+      <section class="after" aria-label="エクスポートされるファイル">
+        <h2>エクスポートされるファイル</h2>
+        <p>仕様書は .xlsx と .md でエクスポートします。テーマは theme.yaml と template.xlsx の2つです。<a href="https://ibuki-aizawa.github.io/masugrid/">プレイグラウンド</a>や CLI の Masugrid で原稿と一緒に指定すると、そのスタイルの Excel になります。</p>
+        <p>公開したいテーマは、<a href="https://ibuki-aizawa.github.io/masugrid-themes/">テーマギャラリー</a>に投稿できます。</p>
+      </section>
+    </div>
+  </div>
 
   <div id="work" hidden>
     <header id="bar">

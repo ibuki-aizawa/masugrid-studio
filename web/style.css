@@ -56,11 +56,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @media (max-width: 340px) { .top-nav a { font-size: 13px; } }
 
+/* 最初の画面の題名。プレイグラウンド、テーマギャラリーと同じ見た目にしている。方眼は、中身の左端(.wrap)から始める */
+.hero { --half: 680px; background: var(--paper); background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px); background-size: var(--m) var(--m); background-position: 0 -1px, max(var(--m), 50% + var(--m) / 2 - var(--half)) 0; border-bottom: 1px solid var(--line); padding-block: calc(var(--m) * 2); }
+.hero h1 { font-size: calc(var(--m) * 2); line-height: calc(var(--m) * 3); font-kerning: none; }
+.hero span { display: inline-block; } /* 文や語の切れ目で折り返す */
+.lead { max-width: calc(var(--m) * 40); margin-top: var(--m); padding: calc(var(--m) / 2) var(--m) calc(var(--m) / 2) 0; background: var(--paper); font-size: 16px; line-height: 1.85; }
 .home { display: grid; gap: var(--m); padding-top: calc(var(--m) * 1.5); }
-.lead { max-width: 46em; font-size: 16px; }
-.motto { font-size: 20px; font-weight: 700; line-height: 1.5; }
-.motto span { display: inline-block; } /* 狭い画面では、文の切れ目で折り返す */
-.motto + .lead { margin-top: -12px; }
 .again { padding: 14px var(--m) 4px; background: var(--head); border: 1px solid var(--line); }
 .again h2 { font-size: 16px; }
 .again ul { list-style: none; }
@@ -123,7 +124,6 @@ body.is-over #dropping { display: grid; }
 /* ---- 編集画面。左に一覧、中央にキャンバス、右に設定 */
 body.is-work { overflow: hidden; }
 body.is-work :is(.top, .foot) { display: none; }
-body.is-work > main { width: auto; }
 /* 左右のペインの幅。--w- は、境目を動かして決めた幅。キャンバスが狭くなりすぎない所で止める */
 #work { --list: clamp(180px, var(--w-list, var(--list-usual)), 36vw); --info: clamp(240px, var(--w-side, var(--side-usual)), max(240px, var(--cap))); --list-usual: 244px; --side-usual: 292px; --cap: calc(100vw - var(--list) - 300px); }
 #work[data-aside=yaml] { --info: clamp(300px, var(--w-yaml, clamp(320px, 33vw, 480px)), max(300px, var(--cap))); }
@@ -537,7 +537,7 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 .code { margin: 8px 0 0; padding: 10px 12px; max-height: 300px; overflow: auto; background: var(--desk); border: 1px solid var(--rule); font: 12px/1.65 var(--mono); white-space: pre; }
 .foot { margin-top: calc(var(--m) * 2); padding-block: var(--m); background: var(--paper); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 
-@media (min-width: 1500px) { .wrap { width: min(1720px, 100% - 2 * var(--m)); } }
+@media (min-width: 1500px) { .wrap { width: min(1720px, 100% - 2 * var(--m)); } .hero { --half: 860px; } }
 @media (max-width: 960px) { :root { --m: 14px; } }
 @media (max-width: 560px) {
   .starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
