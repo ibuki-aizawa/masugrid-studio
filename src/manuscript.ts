@@ -38,6 +38,9 @@ export function outline(md: string): Mark[] {
 
 // ---- 先頭の文書情報(front matter)
 
+/** 変更履歴の欄は、まだ文書情報に書き込む。その書き方が古いという注意は、使う人には直せないので見せない */
+export const byStudio = (warning: string): boolean => warning.startsWith("front matter の revisions は非推奨");
+
 const FRONT = /^---[ \t]*\r?\n(?:([^]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 export interface Front { fields: Record<string, string>; revisions: Record<string, string>[] }
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

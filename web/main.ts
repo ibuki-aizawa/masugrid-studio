@@ -11,7 +11,7 @@ import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
 import { framed, freeSpot, lift, partId, skipIds, snapper, clamp, type Box, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
-import { front, inLink, kinds, decode, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
+import { byStudio, front, inLink, kinds, decode, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
 import { documentIn, isTheme, openZip } from "../src/reopen.ts";
 import { frameParts, scratch, stampPart, STARTS, turn, type Orientation, type Start } from "../src/scratch.ts";
 import { headingLook, rowAt, tableLook } from "../src/style.ts";
@@ -557,7 +557,7 @@ async function make(): Promise<void> {
       const kit = build(form, plan), { history, toc } = plan.look, covered = plan.cover >= 0, skip = plan.body >= 0 ? plan.frame : 0;
       const warnings: string[] = [], text = own ?? kit.sample, box: { figs?: Taken } = {};
       const xlsx = await convert(text, {
-        theme: "theme.yaml", onWarning: (m) => warnings.push(m),
+        theme: "theme.yaml", onWarning: (m) => { if (!byStudio(m)) warnings.push(m); },
         loadFile: async (path) => {
           if (path.endsWith("theme.yaml")) return strToU8(kit.theme);
           if (path.endsWith(TEMPLATE)) return kit.template;

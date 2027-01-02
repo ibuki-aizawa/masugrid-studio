@@ -6,6 +6,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { convert } from "../masugrid/src/index.ts";
 import { build, TEMPLATE } from "../src/build.ts";
 import { guess, items, type Plan } from "../src/guess.ts";
+import { byStudio } from "../src/manuscript.ts";
 import { areaOf, current, expand, freeSpot, lift, overlap, pagePx, type TextPart } from "../src/parts.ts";
 import { readForm, sum, type Form } from "../src/read.ts";
 import { mainColor, recolor, scratch, STARTS, turn, type Orientation } from "../src/scratch.ts";
@@ -17,7 +18,7 @@ const from = async (id: string, orientation: Orientation = "portrait") => {
 };
 const run = async (form: Form, plan: Plan) => {
   const kit = build(form, plan), warnings: string[] = [];
-  const xlsx = await convert(kit.sample, { theme: "theme.yaml", loadFile: async (path) => (path.endsWith(TEMPLATE) ? kit.template : new TextEncoder().encode(kit.theme)), onWarning: (w) => warnings.push(String(w)) });
+  const xlsx = await convert(kit.sample, { theme: "theme.yaml", loadFile: async (path) => (path.endsWith(TEMPLATE) ? kit.template : new TextEncoder().encode(kit.theme)), onWarning: (w) => { if (!byStudio(String(w))) warnings.push(String(w)); } });
   return { kit, warnings, all: Object.entries(unzipSync(xlsx)).filter(([n]) => n.endsWith(".xml")).map(([, x]) => strFromU8(x)).join("") };
 };
 const example = async () => { const form = readForm(new Uint8Array(await readFile(join(root, "examples/form.xlsx")))); return { form, plan: guess(form, "画面設計書") }; };
