@@ -56,7 +56,7 @@ let pick: Sample | undefined; // 様式から見た目を選んでいる途中
 let comparing = false, compared = false; // compared は、参照元を選ぶ前に比較していたか
 let asset: string | undefined; // アセットの欄で見ている画像
 let aside: Aside | undefined; // 右の欄に、選んでいるものの代わりに出しているもの
-let sheetOpen: "list" | "side" | "yaml" | undefined; // 狭い画面で、下に出している欄
+let sheetOpen: "list" | "side" | undefined; // 狭い画面で、下に出している欄
 let manual: Record<string, string | null> = {}; // 画面で直した変数。見当を付け直しても残す。null は元の文字のまま
 let own: string | undefined; // 書いた原稿。なければ、テーマから作った見本
 let doc = false; // 仕様書として作っているか。テーマだけを作るときは false
@@ -659,7 +659,7 @@ function setView(v: View): void {
 function tuck(): void {
   const r = desk.room(), { cam } = desk, mid = (r.x + r.width / 2 - cam.x) / cam.k, far = (c: Card) => Math.max(c.box.x - mid, mid - c.box.x - c.box.width, 0);
   const c = [...cards].sort((a, b) => far(a) - far(b))[0];
-  if (c && !waiting && c.box.width * cam.k > r.width) desk.show({ ...c.box, height: Math.min(c.box.height, c.box.width) }, "fit", false);
+  if (c && !waiting && c.box.width * cam.k > r.width) desk.show({ ...whole(c), height: Math.min(c.box.height, c.box.width) }, "fit", false);
 }
 const mdPicker = $("md-picker") as HTMLInputElement, picturePicker = $("pictures") as HTMLInputElement;
 let picked: (files: File[]) => void; // 選んだ画像の行き先
@@ -891,7 +891,7 @@ function boxOf(id: Picked): Box | undefined {
   }
   if (id === "frame" || id.startsWith("bars:")) { // 上の余白の文字から、枠の下まで
     const name = id === "frame" ? undefined : id.slice(5), sheet = frameFor(plan, name)?.sheet, mine = cards.filter((c) => c.bars && (name === undefined ? bandPick(plan, c.band) === "frame" : c.band === name));
-    const c = (name === undefined ? undefined : mine.find((c) => c.from?.at === nth)) ?? cards.find((c) => c.edit?.index === sheet && c.key !== "cover") ?? mine.find((c) => c.key !== "cover") ?? mine[0];
+    const c = (name === undefined ? undefined : mine.find((c) => c.from?.at === nth) ?? mine[0]) ?? cards.find((c) => c.edit?.index === sheet && c.key !== "cover") ?? mine.find((c) => c.key !== "cover") ?? mine[0];
     const up = c?.bars && Object.values(c.bars.header).some(Boolean) ? 30 : 0;
     return c && on(c, { x: 0, y: -up, width: c.box.width, height: up + (c.top?.high || (c.edit && c.key !== "cover" ? c.edit.high : 0) || 24) });
   }
@@ -899,24 +899,30 @@ function boxOf(id: Picked): Box | undefined {
   const c = cards.find((c) => c.pick === id && (!c.from || c.from.at === nth)) ?? cards.find((c) => c.pick === id);
   return c && { ...c.box };
 }
+/** ページに、用紙の外へ出るヘッダーとフッターも入れた範囲 */
+function whole(c: Card): Box {
+  const has = (b?: { left: string; center: string; right: string }) => (b && (b.left || b.center || b.right) ? 30 : 0), up = has(c.bars?.header);
+  return { ...c.box, y: c.box.y - up, height: c.box.height + up + has(c.bars?.footer) };
+}
 /** 見えていなければ、見える所へ動かす。ページは、上の端が見えるようにする */
 function reveal(id: Picked): void {
   const b = boxOf(id);
   if (!b) return;
-  const page = cards.some((c) => c.pick === id) && !isZone(id);
-  desk.show(page ? { ...b, height: Math.min(b.height, desk.room().height / desk.cam.k * 0.8) } : b, "see");
+  const page = isZone(id) ? undefined : cards.find((c) => c.box.x === b.x && c.box.y === b.y && c.box.width === b.width), bars = id === "frame" || id?.startsWith("bars:"), name = page || bars ? 26 / desk.cam.k : 0; // ページの名前が、目盛りに隠れないようにする
+  const all = page ? whole(page) : b;
+  desk.show({ ...all, y: all.y - name, height: Math.min(all.height, page ? desk.room().height / desk.cam.k * 0.8 : Infinity) + name }, "see");
 }
 /** 最初のページを、全体が見える大きさにする。キャンバスを出していなければ、出したときに行う */
 let waiting = false;
 function first(): void {
   waiting = !canvas.clientWidth;
   const c = cards[0];
-  if (c) desk.show(narrow.matches ? { ...c.box, height: Math.min(c.box.height, c.box.width * 1.2) } : c.box, "fit", false);
+  if (c) desk.show(narrow.matches ? { ...whole(c), height: Math.min(c.box.height, c.box.width * 1.2) } : whole(c), "fit", false);
 }
 function fitAll(): void {
   if (!cards.length) return;
-  const right = Math.max(...cards.map((c) => c.box.x + c.box.width)), bottom = Math.max(...cards.map((c) => c.box.y + c.box.height));
-  desk.show({ x: 0, y: 0, width: right, height: bottom }, "fit");
+  const all = cards.map(whole), x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
+  desk.show({ x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y }, "fit");
 }
 
 let moving: Box | undefined, asked = 0;
@@ -1227,23 +1233,23 @@ function draw(): void {
   work.dataset.sheet = narrow.matches ? sheetOpen ?? "" : "";
   const v = viewNow(), name = $("name") as HTMLInputElement;
   work.dataset.view = v;
-  work.dataset.yaml = yamlNow() ? "on" : "off";
+  work.dataset.aside = aside ?? "";
   work.dataset.panel = narrow.matches || v === "canvas" || aside || (v === "split" && panelOn) ? "on" : "off";
   name.setAttribute("aria-label", doc ? "文書名" : "テーマ名"); name.title = doc ? "文書名" : "テーマ名";
   if (document.activeElement !== name) name.value = nameNow();
-  drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide(); syncYaml();
+  drawViews(); drawCanvas(); drawTree(); drawTools(); drawBanner(); drawTrouble(); drawActions(); drawSide(); syncYaml(); drawEdges();
 }
 let viewed = "";
-// テーマの YAML
-let yamlOn = wish("yaml") === "on";
-const yamlNow = () => viewNow() === "canvas" && (narrow.matches ? sheetOpen === "yaml" : yamlOn);
-const yaml = yamlPane($("yaml"), { apply: readYamlText, close: () => openYaml(false) });
-function openYaml(on: boolean): void {
-  if (narrow.matches) { sheetOpen = on ? "yaml" : undefined; aside = undefined; } else { yamlOn = on; wish("yaml", on ? "on" : "off"); }
+// テーマの YAML。左の一覧で選ぶと、右のペインに出す
+const yamlNow = () => aside === "yaml" && (!narrow.matches || sheetOpen === "side");
+const yaml = yamlPane($("yaml"), { apply: readYamlText, close: () => { api.close(); $("tree").querySelector<HTMLElement>("[data-go=yaml]")?.focus({ preventScroll: true }); } });
+function openYaml(): void {
+  if (yamlNow()) return yaml.focus();
+  aside = "yaml"; asset = undefined;
+  if (narrow.matches) sheetOpen = "side";
+  if (!hasPen() && pick) endPick();
   draw();
-  if (on) requestAnimationFrame(() => { tuck(); if (now) requestAnimationFrame(() => reveal(now)); });
-  if (on && !narrow.matches) yaml.focus();
-  if (!on) $("actions").querySelector<HTMLElement>("[data-yaml]")?.focus({ preventScroll: true });
+  requestAnimationFrame(() => { tuck(); if (now) requestAnimationFrame(() => reveal(now)); });
 }
 /** 選んでいるものの設定が、YAML のどこにあるか */
 function yamlPath(): string[] | undefined {
@@ -1310,7 +1316,36 @@ divider.addEventListener("keydown", (e) => {
   if (by) split(partNow() + by); else if (e.key === "Enter") split(undefined); else return;
   e.preventDefault(); e.stopPropagation();
 });
+// 左右のペインの幅。右は、YAML を出している間だけ別に覚える
+const edges = (["left", "right"] as const).map((side) => {
+  const el = $(`edge-${side}`), name = () => (side === "left" ? "list" : aside === "yaml" ? "yaml" : "side"), size = () => document.querySelector<HTMLElement>(`#work > .${side}`)!.getBoundingClientRect().width;
+  const put = (key: string, n: number | undefined) => { if (n) $("work").style.setProperty(`--w-${key}`, `${Math.round(n)}px`); else $("work").style.removeProperty(`--w-${key}`); };
+  const told = () => el.setAttribute("aria-valuenow", String(Math.round(size())));
+  const keep = (n: number | undefined) => { put(name(), n); if (n) put(name(), n = size()); wish(`width-${name()}`, n ? String(Math.round(n)) : ""); told(); }; // 広げられるところまでの幅を覚える
+  for (const key of side === "left" ? ["list"] : ["side", "yaml"]) put(key, Number(wish(`width-${key}`)) || undefined);
+  el.setAttribute("aria-valuemin", side === "left" ? "180" : "240"); el.setAttribute("aria-valuemax", "1200");
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    e.preventDefault(); el.focus({ preventScroll: true });
+    el.setPointerCapture(e.pointerId); el.classList.add("is-held");
+    const from = size(), x = e.clientX, key = name();
+    let to: number | undefined;
+    const move = (m: PointerEvent) => put(key, to = Math.max(1, from + (m.clientX - x) * (side === "left" ? 1 : -1)));
+    const end = () => { el.classList.remove("is-held"); el.removeEventListener("pointermove", move); for (const n of ["pointerup", "pointercancel"]) el.removeEventListener(n, end); if (to) keep(to); };
+    el.addEventListener("pointermove", move);
+    for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, end);
+  });
+  el.addEventListener("dblclick", () => keep(undefined));
+  el.addEventListener("keydown", (e) => {
+    const by = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[e.key];
+    if (by) keep(size() + (side === "left" ? by : -by)); else if (e.key === "Enter") keep(undefined); else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  return told;
+});
+const drawEdges = (): void => edges.forEach((told) => told());
 function drawSide(): void {
+  if (aside === "yaml") { $("side").replaceChildren(); onSide = aside; return; }
   const side = $("side"), open = [...side.querySelectorAll("details[open]")].map((d) => (d as HTMLElement).dataset.name), at = aside ?? now ?? "", top = side.scrollTop;
   const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#side [data-hold]")?.dataset.hold;
   side.replaceChildren(...panel(api));
@@ -1337,7 +1372,6 @@ function drawActions(): void {
   $("actions").replaceChildren(...[
     !narrow.matches && view === "split" && h("button", { type: "button", className: "button", "aria-pressed": String(panelOn && !aside), title: "色、フォント、パーツなどの欄を、右に表示します", onclick: () => { panelOn = Boolean(aside) || !panelOn; aside = undefined; wish("panel", panelOn ? "on" : "off"); draw(); } }, "プロパティ"),
     hasOriginal(plan) && hasCanvas() && h("button", { type: "button", className: "button", "aria-pressed": String(comparing), title: "元の様式を、出力の下に並べて比較します", onclick: () => { pick = undefined; comparing = !comparing; if (narrow.matches) sheetOpen = undefined; draw(); requestAnimationFrame(comparing ? fitAll : first); } }, "比較"),
-    viewNow() === "canvas" && h("button", { type: "button", className: "button", "data-yaml": "", "aria-pressed": String(yamlNow()), title: "テーマの YAML を表示して、直接編集します", onclick: () => openYaml(!yamlNow()) }, "YAML"),
     h("button", { type: "button", className: "button primary", "aria-pressed": String(aside === "export"), onclick: () => show("export") }, "エクスポート"),
   ].filter((x) => x !== false));
 }
@@ -1416,7 +1450,7 @@ function drawTree(): void {
   const keys = ["cover", "history", "toc", "default", ...names.map((n) => `section:${n}`)], some = keys.some((k) => unfolded.has(k));
   const all = h("button", { type: "button", className: "all", "data-go": "fold-all", onclick: () => { for (const k of keys) unfold(k, !some); drawTree(); } }, some ? "すべて閉じる" : "すべて開く");
   tree.replaceChildren(
-    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }),
+    h("ul", {}, row(undefined, "テーマ全体", "whole", { note: "色、フォント" }), row("yaml", "YAML", "code", { note: "theme.yaml", now: aside === "yaml", go: openYaml }),
       ...foldable("assets", "アセット", "image", { note: pics.length ? `${pics.length}` : "なし", now: aside === "assets" && asset === undefined, go: () => (aside === "assets" && asset !== undefined ? showAsset() : show("assets")) }, pics.map(({ name, note, el, part }) => {
         const is = part ? !aside && now === part : aside === "assets" && asset === name;
         return h("li", { className: `is-deep is-asset${is ? " is-now" : ""}` }, h("button", { type: "button", className: "go", title: name, "data-go": `asset/${part ?? name}`, onclick: () => (part ? choose(part, true) : showAsset(name)) }, h("i", {}, el ?? icon("image")), h("span", {}, name), note && h("em", {}, note)));
@@ -1598,5 +1632,5 @@ async function prototype(): Promise<void> {
   start({ manual: {}, own: sampleText, doc: true });
   if (!narrow.matches) setView("canvas");
   const ready = (go: () => void): void => { if (shown) go(); else setTimeout(() => ready(go), 60); };
-  ready(() => setTimeout(() => { choose(narrow.matches ? undefined : "section:screen"); const b = boxOf("section:screen"); if (b) desk.show(b, "fit", false); }, 200));
+  ready(() => setTimeout(() => { choose(narrow.matches ? undefined : "section:screen"); const c = cards.find((c) => c.pick === "section:screen"); if (c) desk.show(whole(c), "fit", false); }, 200));
 }

@@ -25,7 +25,7 @@ export type Sample = "h1" | "h2" | "h3" | "table";
 export type Pick = string | undefined;
 /** xlsx は、図を描いている途中と、描けない図があるときは undefined。broken は、図にできない理由 */
 export interface Result { kit: Kit; xlsx: Uint8Array | undefined; warnings: string[]; broken: string[] }
-export type Aside = "export" | "assets" | "sections";
+export type Aside = "export" | "assets" | "sections" | "yaml";
 /** 画面の様子と、直したあとにすること */
 export interface Desk {
   readonly form: Form; readonly plan: Plan; readonly result: Result | undefined;
@@ -108,6 +108,7 @@ export const button = (label: string, onclick: () => void, className = ""): HTML
 
 /** 今の選び方に合う欄 */
 export function panel(d: Desk): HTMLElement[] {
+  if (d.aside === "yaml") return []; // 別の欄を、同じ所に出している
   if (d.aside) return d.aside === "export" ? output(d) : d.aside === "sections" ? adding(d) : assets(d);
   const { now } = d;
   if (!now) return whole(d);
