@@ -61,9 +61,9 @@ const nameFor = (form: Form, name: string): string => {
   return n;
 };
 /** デフォルトの枠を写して、そのセクションのものにする */
-function cloneFrame(form: Form, plan: Plan, name: string, band: Band): Form {
-  const from = plan.body, to = form.sheets.length, s = form.sheets[from]!;
-  band.sheet = to; band.frame = plan.frame;
+export function cloneFrame(form: Form, plan: Plan, name: string, band: Band, from = plan.body, rows = plan.frame): Form {
+  const to = form.sheets.length, s = form.sheets[from]!;
+  band.sheet = to; band.frame = rows;
   const moved = (id: string) => `${to}/${id.slice(id.indexOf("/") + 1)}`, mine = (id: string) => id.startsWith(`${from}/`);
   for (const [id, t] of Object.entries(plan.texts)) if (mine(id)) plan.texts[moved(id)] = t;
   plan.gone.push(...plan.gone.filter(mine).map(moved));

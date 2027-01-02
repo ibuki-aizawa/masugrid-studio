@@ -12,6 +12,7 @@ import { blocks, rowsIn, type Plan } from "./guess.ts";
 import { exampleOf, used } from "./keys.ts";
 import { areaOf, partId, type Part, type StampPart, type TextPart } from "./parts.ts";
 import { cellText, readForm, starts, sum, type Form, type FormSheet, type Range } from "./read.ts";
+import { keepYaml } from "./yaml.ts";
 import { blankForm, lookOf, mainColor, recolor, scratch, type Orientation, type Start } from "./scratch.ts";
 
 const CELL = 20;
@@ -61,6 +62,8 @@ export async function fromTheme(data: Uint8Array, begins: Start[]): Promise<Draf
     if (same(book, readForm(build(made.form, made.plan).template))) draft = { ...made, manual: {}, step: "cover", sheet: 0 };
   }
   draft ??= { form: roomy(book, plan), plan: { ...plan, more: { ...rest, ...(own.header ? { header: own.header } : {}), ...(own.footer ? { footer: own.footer } : {}) } }, manual: {}, step: "cover", sheet: Math.max(0, plan.cover, plan.cover < 0 ? plan.body : 0) };
+  const text = strFromU8(zip[main]!);
+  if (text !== build(draft.form, draft.plan).theme) await keepYaml(draft.form, draft.plan, text, own); // 手で直した書き方やコメントを残す
   return {
     ...draft, source: `エクスポートしたテーマ「${name}」を開きました`,
     own: sample === undefined || sample === build(draft.form, draft.plan).sample ? undefined : sample,

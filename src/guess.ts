@@ -9,6 +9,8 @@ import { guessLook, type Look } from "./style.ts";
 
 /** テーマ一式を作るための決めごと。画面で直せるのは、この中身だけ */
 /** 元の様式を持っていて、比べたりスタイルを写したりできるか */
+/** もとにした設定。画面で直さないところは、ここから出す */
+export const givenOf = (plan: Plan): Record<string, unknown> | undefined => plan.base ?? plan.more ?? plan.given;
 export const hasOriginal = (plan: Plan): boolean => !plan.base && !plan.more;
 export interface Plan {
   name: string;
@@ -35,6 +37,10 @@ export interface Plan {
   base?: Record<string, unknown>;
   /** 様式をインポートしてエクスポートしたテーマを開き直したときの、もとの設定。このときは、元の様式を持っていない */
   more?: Record<string, unknown>;
+  /** 様式をインポートしたテーマで、YAML に書き足した設定 */
+  given?: Record<string, unknown>;
+  /** YAML の欄か、開いたテーマの書き方。data は、この文字と同じ意味になる設定。画面で変えたところだけを、この文字に書き込む。follows は、省いてあるので見出し1と同じになる、ページの題の項目 */
+  yaml?: { text: string; data: Record<string, unknown>; follows?: ("size" | "color")[] };
   /** ページの上と下に印刷する文字。様式をインポートしたときは、様式のものを使う */
   bars?: Bars;
   /** セクションごとのヘッダーフッター。載っていなければ、デフォルトを継承する。表紙は付けない */

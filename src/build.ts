@@ -3,7 +3,8 @@ import { modeOf, onCover, ownBands, type Bar } from "./bands.ts";
 import { historySection } from "./sections.ts";
 import { stringify } from "yaml";
 import { writeXlsx, type Border, type Cell, type Edge, type SheetData, type Style } from "../masugrid/src/xlsx.ts";
-import { itemId, rowsIn, type Plan } from "./guess.ts";
+import { givenOf, itemId, rowsIn, type Plan } from "./guess.ts";
+import { isMap, patch, type Json } from "./patch.ts";
 import { KEYS, exampleOf, labelOf, used } from "./keys.ts";
 import { current, expand, layered, pagePx } from "./parts.ts";
 import { at, cellText, common, edges, gridColumns, isEven, isWatermark, MARGINS, PAPERS, starts, sum, type Form, type FormSheet, type Range, type Shape } from "./read.ts";
@@ -294,7 +295,8 @@ const short = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t
 
 // ---- theme.yaml
 
-function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json {
+/** width は、本文の幅(セル) */
+export function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json {
   const { look } = plan;
   let columns = look.history.columns;
   const over = (columns ?? []).reduce((n, c) => n + (c.width ?? 1), 0) - width;
@@ -308,7 +310,7 @@ function themeData(form: Form, plan: Plan, width: number, notes: string[]): Json
     size: h.size, bold: h.bold, color: h.color, fill: h.fill, line: h.line, lineColor: h.lineColor, rows: h.rows, barColor: h.barColor, indent: h.indent,
   });
   const below = { size: look.size, bold: false, color: look.color };
-  const { extends: parent = "standard", cover: _, ...base } = plan.base ?? plan.more ?? {}; // 表紙は雛形にあるので、cover は書かない
+  const { extends: parent = "standard", cover: _, ...base } = givenOf(plan) ?? {}; // 表紙は雛形にあるので、cover は書かない
   const kept = (base.headings ?? {}) as Record<string, object>;
   const under = (level: "h4" | "h5" | "h6") => (plan.base ? { ...kept[level], color: (kept[level] as { color?: string } | undefined)?.color ?? look.color } : { ...below, ...kept[level] });
   const out = merge(base, {
@@ -348,11 +350,14 @@ function themeYaml(form: Form, plan: Plan, theme: Json): string {
     `Masugrid のテーマ。${TEMPLATE} と同じ場所に置いて使う。`,
     ...(keys.length ? ["原稿の front matter に書く変数:", ...keys.map((k) => `  ${k}: ${labelOf(k)}`)] : []),
   ].map((l) => `# ${l}\n`).join("");
-  return head + stringify(theme, { lineWidth: 0 });
+  const { text, data, follows = [] } = plan.yaml ?? {}, h1 = (theme.headings as Json).h1 as Json;
+  const own = text !== undefined && patch(text, follows.length ? merge(data!, { titles: Object.fromEntries(follows.map((k) => [k, h1[k]])) }) : data!, theme);
+  return own ? own.replace(HEAD, head) : head + stringify(theme, { lineWidth: 0 });
 }
+/** Studio が先頭に書く説明。変数を足し引きしたら、手で直した YAML でも書き直す */
+const HEAD = /^# Masugrid のテーマ。.*\n(?:# 原稿の front matter に書く変数:\n(?:#   .*\n)*)?/;
 
-export type Json = Record<string, unknown>;
-export const isMap = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+export { isMap, type Json };
 /** もとの設定に、画面で決めたことを重ねる。読みやすいように、名前とつなぎ先を先頭にそろえる */
 export function merge(base: Json, over: Json): Json {
   const out: Json = {};

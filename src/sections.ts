@@ -1,6 +1,6 @@
 // 名前付きセクション。原稿の <section class="名前"> … </section> を見つけ、足し、動かし、消す。見た目は、テーマの sections に名前ごとに持つ。
 import { parseDocument } from "yaml";
-import type { Plan } from "./guess.ts";
+import { givenOf, type Plan } from "./guess.ts";
 import { RESERVED } from "../masugrid/src/theme.ts";
 import { chapters, front, kinds, outline, setFront } from "./manuscript.ts";
 import type { Column } from "./style.ts";
@@ -81,12 +81,12 @@ export function setDesign(look: SectionLook, what: Design, over?: Values): void 
 
 /** 直せる形で持つ。まだなければ、もとにしたテーマのものから始める */
 export function looksOf(plan: Plan): Record<string, SectionLook> {
-  return plan.sections ??= structuredClone(((plan.base ?? plan.more)?.sections ?? {}) as Record<string, SectionLook>);
+  return plan.sections ??= structuredClone((givenOf(plan)?.sections ?? {}) as Record<string, SectionLook>);
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** 原稿に書いたセクションに、見た目を用意する。使わなくなった、直していないものは外し、表の見出しを変えたら列の名前も合わせる */
 export function tidyLooks(plan: Plan, md: string): void {
-  const list = places(md), looks = looksOf(plan), fixed = (plan.base ?? plan.more)?.sections as Record<string, unknown> | undefined;
+  const list = places(md), looks = looksOf(plan), fixed = givenOf(plan)?.sections as Record<string, unknown> | undefined;
   if (list.some((p) => p.name === "toc")) plan.look.toc.use = true;
   if (list.some((p) => p.name === "revisions")) plan.look.history.use = true;
   for (const { name } of list) if (!isReserved(name)) looks[name] ??= structuredClone(presetOf(name)?.look ?? {});
