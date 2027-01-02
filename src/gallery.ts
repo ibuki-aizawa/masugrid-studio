@@ -1,13 +1,14 @@
 // ギャラリーへの投稿の形。新規作成したテーマで、YAML だけでは表紙や枠が変わってしまうものは、雛形(template.xlsx)も送る。
-// インポートした様式はお客様のものかもしれないので、雛形は送らず、YAML だけにする。
+// インポートした様式はお客様のものかもしれないので、初めは YAML だけにし、画面で選んだときだけ雛形も送る。
 // 載らないものと、公開される文字を、進む前に見せられるようにする。
 import { Document, isScalar, visit } from "yaml";
+import { readTemplate, type TemplateSheet } from "../masugrid/src/template.ts";
 import { builtinThemes, type Theme } from "../masugrid/src/theme.ts";
-import { isMap, merge, type Json, type Kit } from "./build.ts";
+import { BODY, build, COVER, isMap, merge, type Json, type Kit } from "./build.ts";
 import type { Plan } from "./guess.ts";
 import { labelOf, used } from "./keys.ts";
 import type { Part } from "./parts.ts";
-import type { Form } from "./read.ts";
+import { cellText, type Form } from "./read.ts";
 import { coverParts, mainColor, STARTS } from "./scratch.ts";
 
 export const GALLERY = "https://ibuki-aizawa.github.io/masugrid-themes/";
@@ -23,8 +24,8 @@ export interface Entry {
   needs: string[];
   /** 名前のほかに公開される、自分で決めた文字 */
   words: [string, string][];
-  /** 雛形に入っている画像の数 */
-  images: number;
+  /** 雛形に入っている画像 */
+  images: TemplateSheet["pictures"];
 }
 
 /** ギャラリーの一覧に出せない名前なら、その理由 */
@@ -37,9 +38,10 @@ export function nameProblem(name: string): string | undefined {
 }
 
 const MAX_URL = 900_000; // Firefox が開ける住所は、約100万文字まで
-/** 投稿のページへテーマを渡す住所。# より後ろはサーバーへ送られない。長すぎてブラウザーが開けないときは undefined */
-export function submitUrl(yaml: string, template?: Uint8Array): string | undefined {
-  let url = `${GALLERY}submit.html#theme=${encodeURIComponent(yaml)}`;
+/** 投稿のページへテーマを渡す住所。# より後ろはサーバーへ送られない。長すぎてブラウザーが開けないときは undefined。
+ * bare は、インポートした様式の表紙と枠を除いたとき。投稿のページで、Studio と見た目が違うわけを示す */
+export function submitUrl(yaml: string, template?: Uint8Array, bare = false): string | undefined {
+  let url = `${GALLERY}submit.html#theme=${encodeURIComponent(yaml)}${bare ? "&bare=form" : ""}`;
   if (!template) return url;
   if (template.length * (4 / 3) + url.length > MAX_URL) return undefined;
   let binary = "";
@@ -48,7 +50,13 @@ export function submitUrl(yaml: string, template?: Uint8Array): string | undefin
   return url;
 }
 
-export function galleryEntry(form: Form, plan: Plan, { data, template }: Pick<Kit, "data" | "template">, name: string): Entry {
+/** whole は、インポートした様式の表紙と枠も送るとき。新規作成したテーマでは、要るときだけ自動で送る */
+export function galleryEntry(form: Form, plan: Plan, { data, template }: Pick<Kit, "data" | "template">, name: string, whole = false): Entry {
+  if (!plan.base && whole) {
+    const own = build(form, { ...plan, name: "" }), { sheets } = readTemplate(own.template, () => {}); // 様式の名前を、ブックのタイトルに残さない
+    const words = wordsOf(differ({ ...data, labels: { ...data.labels as Json, cover: undefined } }, merge(builtinThemes.standard as Json, builtinThemes[String(data.extends)] as Json)), false);
+    return { yaml: write({ ...data, name: name.trim() }), template: own.template, left: [], needs: [], words: [...words, ...written(sheets)], images: sheets.flatMap((s) => s.pictures) };
+  }
   const left: string[] = [], needs: string[] = [];
   const { extends: parent, excelTemplate: _, ...own } = data;
   const base = merge(builtinThemes.standard as Json, builtinThemes[String(parent)] as Json);
@@ -83,8 +91,8 @@ export function galleryEntry(form: Form, plan: Plan, { data, template }: Pick<Ki
 
   const diff = differ(theme, base);
   if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、CLI で使う人には、npm の 0.3.0 以上が要ります。");
-  if (plan.base && left.length) return { yaml: write({ ...data, name: name.trim() }), template, left: [], needs, words: [...wordsOf(diff, false), ...drawn(form, plan)], images: plan.parts.filter((p) => p.kind === "image").length };
-  return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff), images: 0 };
+  if (plan.base && left.length) return { yaml: write({ ...data, name: name.trim() }), template, left: [], needs, words: [...wordsOf(diff, false), ...drawn(form, plan)], images: readTemplate(template, () => {}).sheets.flatMap((s) => s.pictures) };
+  return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff), images: [] };
 }
 
 /** 表紙の組み方。題と副題の文字、押印欄の見出しは、画面で決めたものを写す */
@@ -151,6 +159,19 @@ function drawn(form: Form, plan: Plan): [string, string][] {
     const at = p.sheet === plan.cover ? "表紙" : p.sheet === plan.body ? "ヘッダーフッターの枠" : `「${form.sheets[p.sheet]?.name}」の枠`;
     const all = p.kind === "text" ? [p.label?.text, p.text] : p.kind === "stamps" ? p.names : [p.alt];
     for (const t of all) if (t?.replace(/\{\{[^}]*\}\}/g, "").trim()) out.push([at, words(t, false)]);
+  }
+  return out;
+}
+
+/** 雛形に残る文字の全部。インポートした様式にもとからあったものも、印刷するヘッダーとフッターも拾う。変数と、ページ番号などの記号だけのものは除く */
+function written(sheets: TemplateSheet[]): [string, string][] {
+  const out: [string, string][] = [];
+  for (const s of sheets) {
+    const at = s.name === COVER ? "表紙" : s.name === BODY ? "ヘッダーフッターの枠" : `「${s.name}」の枠`;
+    const add = (where: string, t: string) => { if (/[\p{L}\p{N}]/u.test(t.replace(/\{\{[^}]*\}\}/g, ""))) out.push([where, words(t, false)]); };
+    for (const c of s.cells.values()) add(at, cellText(c.value));
+    for (const p of s.pictures) add(`${at}の画像の説明`, p.alt);
+    for (const [bar, name] of [[s.header, "ヘッダー"], [s.footer, "フッター"]] as const) for (const t of (bar ?? "").split(/&[LCR]/)) add(`${at}の${name}`, t.replace(/&"[^"]*"|&K[0-9A-F]{6}|&\d+ ?|&[A-Z]/gi, " "));
   }
   return out;
 }

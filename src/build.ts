@@ -21,7 +21,7 @@ export interface Kit {
 }
 
 export const TEMPLATE = "template.xlsx";
-const COVER = "表紙", BODY = "様式";
+export const COVER = "表紙", BODY = "様式";
 
 export function build(form: Form, plan: Plan): Kit {
   const notes: string[] = [], lost: string[] = [];

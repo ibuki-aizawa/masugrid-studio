@@ -63,7 +63,7 @@ let before: { own?: string } | undefined; // .md で置き換える前の原稿
 let images: Record<string, Uint8Array> = {}; // 原稿の画像。名前は nameOf でそろえる
 let result: Result | undefined, shown: Shown | undefined;
 let error = "", source = "", arrive = false;
-let post: { name?: string } = {}; // 投稿のモーダルで書いた、ギャラリーでの表示名
+let post: { name?: string; whole?: boolean } = {}; // 投稿のモーダルで書いた表示名と、表紙と枠も含めるか
 const narrow = matchMedia("(max-width: 860px), (max-height: 480px)");
 /** いまの原稿 */
 const text = (): string => own ?? result?.kit.sample ?? "";

@@ -35,7 +35,7 @@ export interface Desk {
   /** 変数のうち、画面で直したもの */
   readonly manual: Record<string, string | null>;
   /** 投稿のモーダルで書いた、ギャラリーでの表示名 */
-  readonly post: { name?: string };
+  readonly post: { name?: string; whole?: boolean };
   /** 書いた原稿。なければ、テーマから作った見本を見せている */
   readonly own: string | undefined;
   /** 仕様書として作っているか。テーマだけを作るときは false */

@@ -531,6 +531,14 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 .modal-body .need { margin-top: 8px; }
 .modal-body .refused { margin-top: 4px; font-size: 13px; }
 .modal-body .caution { margin-top: 12px; padding: 8px 10px; line-height: 1.6; border-left: 3px solid var(--seal-text); background: var(--head); }
+/* 投稿のモーダル。チェックの文が長いので、印を前に置いて折り返す */
+.modal-body :is(.post-whole, .caution) > .row { flex-flow: row-reverse nowrap; align-items: start; justify-content: start; gap: 10px; }
+.modal-body :is(.post-whole, .caution) > .row > label { flex: 1; min-width: 0; font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
+.modal-body :is(.post-whole, .caution) > .row > input { flex: none; margin-top: 3px; }
+.post-whole { margin-top: 16px; }
+.post-whole > .hint { margin: 4px 0 0 28px; }
+.post-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.post-images img { max-width: 160px; max-height: 90px; padding: 4px; background: #fff; border: 1px solid var(--rule); }
 .modal-foot { padding: 12px 20px 14px; border-top: 1px solid var(--rule); }
 .modal-foot .row { justify-content: end; }
 .modal-foot a { text-decoration: none; }
