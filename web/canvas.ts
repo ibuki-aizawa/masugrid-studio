@@ -21,7 +21,7 @@ export interface Board {
   /** 画面の位置を、台の上の位置にする */
   at(e: { clientX: number; clientY: number }): { x: number; y: number };
 }
-const MIN = 0.08, MAX = 4;
+const MIN = 0.05, MAX = 4;
 const limit = (k: number) => Math.min(MAX, Math.max(MIN, k));
 
 export function board(root: HTMLElement, world: HTMLElement, on: On, inset: () => { left: number; top: number; bottom: number }): Board {

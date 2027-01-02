@@ -15,7 +15,7 @@ import { applyYaml, lineOf } from "../src/yaml.ts";
 
 const root = join(import.meta.dirname, "..");
 const begins = await Promise.all(STARTS.map(async (s) => s.builtin ? s : { ...s, yaml: await readFile(join(root, `themes/${s.id}.yaml`), "utf8") }));
-const inside = (zip: Uint8Array) => Object.entries(unzipSync(zip)).map(([name, b]) => [name, Buffer.from(b).toString("latin1")]); // zip の時刻は比べない
+const inside = (zip: Uint8Array) => Object.entries(unzipSync(zip)).map(([name, b]) => [name, Buffer.from(b).toString("latin1").replace(/(<dcterms:created[^>]*>)[^<]*/, "$1")]); // zip とブックの時刻は比べない
 const MD = `# はじめに\n\n本文\n\n<section class="glossary">\n\n# 用語集\n\n</section>\n`;
 async function framed(id = "corporate-blue") {
   const { form, plan } = await scratch(begins.find((b) => b.id === id)!), f = frameParts(plan.look, 1, form.sheets[1]!.colPx.length);

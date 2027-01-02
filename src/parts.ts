@@ -70,13 +70,25 @@ export const layered = <T extends { x: Shape }>(list: T[]): T[] => [...list.filt
 
 // ---- 今の様子のシート
 
-/** 1ページに入る高さ(px)。横幅を1ページに合わせたときの倍率で数える */
-export function pagePx(s: Pick<FormSheet, "paper" | "orientation" | "margins" | "colPx">, colPx = s.colPx): number {
-  const [short, long] = PAPERS[s.paper] ?? PAPERS[9]!;
-  const [pw, ph] = s.orientation === "landscape" ? [long, short] : [short, long];
-  const m = s.margins ?? MARGINS;
-  const scale = Math.min(1, ((pw - m.left - m.right) * 96) / sum(colPx));
-  return (((ph - m.top - m.bottom) * 96) / scale) * 0.95;
+/** 用紙と余白、列の幅。印刷のときの大きさは、これで決まる */
+export type Laid = Pick<FormSheet, "paper" | "orientation" | "margins" | "colPx">;
+/** 用紙の幅と高さ(インチ)、余白、紙の上の1インチがキャンバスで何 px になるか。セルは、横幅を1ページに合わせた倍率で刷る */
+function printOf(s: Laid, colPx = s.colPx) {
+  const [short, long] = PAPERS[s.paper] ?? PAPERS[9]!, [pw, ph] = s.orientation === "landscape" ? [long, short] : [short, long], m = s.margins ?? MARGINS;
+  return { pw, ph, m, inch: 96 / Math.min(1, ((pw - m.left - m.right) * 96) / sum(colPx)) };
+}
+/** 1ページに入る高さ(px) */
+export function pagePx(s: Laid, colPx = s.colPx): number {
+  const { ph, m, inch } = printOf(s, colPx);
+  return (ph - m.top - m.bottom) * inch * 0.95;
+}
+/** 余白まで入れた用紙と、ヘッダーとフッターの文字が出る帯。どれも、印刷する範囲の左上からの位置 */
+export function leafOf(s: Laid, size: { width: number; height: number }): { leaf: Box; header: Box; footer: Box } {
+  const { pw, ph, m, inch } = printOf(s), width = Math.max(pw * inch, size.width), up = m.top * inch, height = Math.max(size.height + (m.top + m.bottom) * inch, ph * inch);
+  const leaf = { x: (size.width - width - (m.left - m.right) * inch) / 2, y: -up, width, height }, BAR = 24;
+  // Excel と同じで、用紙の端から 0.3 インチ内側に置く。余白が狭ければ、セルに重ならないように端へ寄せる
+  const bar = (room: number) => Math.max(0, Math.min(0.3 * inch, room - BAR)), end = height - up;
+  return { leaf, header: { x: 0, y: bar(up) - up, width: size.width, height: BAR }, footer: { x: 0, y: end - bar(end - size.height) - BAR, width: size.width, height: BAR } };
 }
 
 /** 表紙の印刷範囲の、初めの大きさ。1ページの下まで使えるように、足りない行を足す */

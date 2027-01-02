@@ -10,7 +10,7 @@ import { blocks, guess, guessTexts, hasOriginal, items, rowsIn, type Item, type 
 import { sound, toFile, type Draft } from "../src/draft.ts";
 import { unpack, type Handoff } from "../src/handoff.ts";
 import { exampleOf, KEYS, labelOf, used } from "../src/keys.ts";
-import { framed, freeSpot, lift, partId, skipIds, snapper, clamp, type Box, type Part } from "../src/parts.ts";
+import { framed, freeSpot, leafOf, lift, partId, skipIds, snapper, clamp, type Box, type Laid, type Part } from "../src/parts.ts";
 import { gridStep, readForm, starts, sum, type Form, type FormSheet, type Range } from "../src/read.ts";
 import { byStudio, front, inLink, kinds, decode, nameOf, pictures, renamePicture, setFront, setTitle, starter, titleOf, valuesOf } from "../src/manuscript.ts";
 import { documentIn, isTheme, openZip } from "../src/reopen.ts";
@@ -35,7 +35,6 @@ import { lineOf, placeOf, regions, type Region, type Zone } from "./regions.ts";
 import { save } from "./save.ts";
 import { yamlPane } from "./yaml.ts";
 import { applyYaml, lineOf as yamlLine, type Problem } from "../src/yaml.ts";
-import sampleText from "./prototype.md";
 import example from "../examples/form.xlsx";
 import corporate from "../themes/corporate-blue.yaml";
 import formal from "../themes/formal.yaml";
@@ -659,7 +658,7 @@ function setView(v: View): void {
 function tuck(): void {
   const r = desk.room(), { cam } = desk, mid = (r.x + r.width / 2 - cam.x) / cam.k, far = (c: Card) => Math.max(c.box.x - mid, mid - c.box.x - c.box.width, 0);
   const c = [...cards].sort((a, b) => far(a) - far(b))[0];
-  if (c && !waiting && c.box.width * cam.k > r.width) desk.show({ ...whole(c), height: Math.min(c.box.height, c.box.width) }, "fit", false);
+  if (c && !waiting && c.leaf.width * cam.k > r.width) desk.show({ ...whole(c), height: Math.min(c.leaf.height, c.leaf.width) }, "fit", false);
 }
 const mdPicker = $("md-picker") as HTMLInputElement, picturePicker = $("pictures") as HTMLInputElement;
 let picked: (files: File[]) => void; // 選んだ画像の行き先
@@ -725,7 +724,9 @@ function drawMark(): void {
 
 interface Card {
   key: string; title: string; pick: Picked; box: Box; el: HTMLElement;
-  sheet: Pick<FormSheet, "colPx" | "rowPx">;
+  /** 余白まで入れた用紙と、その余白に出る文字の帯。box の左上からの位置 */
+  leaf: Box; header: Box; footer: Box;
+  sheet: Laid & Pick<FormSheet, "rowPx">;
   /** パーツを置けるところ。high は、置ける高さ */
   edit?: { view: Composed; index: number; high: number };
   zones: Region[];
@@ -772,7 +773,10 @@ const desk = board(canvas, world, {
 const printed = (s: { header?: string; footer?: string } | undefined): Card["bars"] => ({ header: readBar(s?.header), footer: readBar(s?.footer) });
 function makeCards(): Card[] {
   const out: Card[] = [], look = plan.look, show = seen();
-  const add = (c: Omit<Card, "box" | "zones"> & { zones?: Region[]; height?: number }) => out.push({ zones: [], ...c, box: { x: 0, y: 0, width: sum(c.sheet.colPx), height: c.height ?? sum(c.sheet.rowPx) } });
+  const add = (c: Omit<Card, "box" | "zones" | "leaf" | "header" | "footer"> & { zones?: Region[]; height?: number }) => {
+    const box = { x: 0, y: 0, width: sum(c.sheet.colPx), height: c.height ?? sum(c.sheet.rowPx) };
+    out.push({ zones: [], ...c, box, ...leafOf(c.sheet, box), ...(c.height !== undefined && { leaf: { ...box } }) });
+  };
   const edits = new Map<number, NonNullable<Card["edit"]>>();
   const editOf = (sheet: number, rows: number) => {
     let e = edits.get(sheet);
@@ -810,18 +814,22 @@ function drawCanvas(): void {
   if (dragging() || inline || $("work").hidden || !hasCanvas()) return;
   const held = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#world [data-id]")?.dataset.id;
   cards = makeCards();
-  const both = comparing && hasOriginal(plan), after = Math.max(0, ...cards.map((c) => c.box.height));
+  const both = comparing && hasOriginal(plan), after = Math.max(0, ...cards.map((c) => c.leaf.height));
   const rest = both ? form.sheets.map((_, i) => i).filter((i) => !isBandSheet(plan, i) && !cards.some((c) => c.before === i)) : [];
-  const old = (i: number): Card => { const s = onPage(form.sheets[i]!); return { key: `old:${i}`, title: `元の様式: ${s.name}`, pick: `sheet:${i}`, box: { x: 0, y: after + GAP * 1.5, width: sum(s.colPx), height: sum(s.rowPx) }, el: paperOf(form.sheets[i]!), sheet: s, zones: [] }; };
+  const old = (i: number): Card => {
+    const s = onPage(form.sheets[i]!), box = { x: 0, y: 0, width: sum(s.colPx), height: sum(s.rowPx) };
+    return { key: `old:${i}`, title: `元の様式: ${s.name}`, pick: `sheet:${i}`, box, ...leafOf(s, box), el: paperOf(form.sheets[i]!), sheet: s, zones: [], bars: printed(s) };
+  };
+  const put = (c: Card, x: number, y: number) => { c.box.x = x - c.leaf.x; c.box.y = y - c.leaf.y; }; // 用紙の左上を、そろえて置く
   let x = 0;
   const olds: Card[] = [];
   for (const c of cards) {
     const mate = both && c.before !== undefined ? old(c.before) : undefined;
-    c.box.x = x;
-    if (mate) { mate.box.x = x; olds.push(mate); }
-    x += Math.max(c.box.width, mate?.box.width ?? 0) + GAP;
+    put(c, x, 0);
+    if (mate) { put(mate, x, after + GAP); olds.push(mate); }
+    x += Math.max(c.leaf.width, mate?.leaf.width ?? 0) + GAP;
   }
-  for (const i of rest) { const c = old(i); c.box.x = x; olds.push(c); x += c.box.width + GAP; }
+  for (const i of rest) { const c = old(i); put(c, x, after + GAP); olds.push(c); x += c.leaf.width + GAP; }
   cards.push(...olds);
   world.replaceChildren(...cards.map(drawCard));
   if (held) world.querySelector<HTMLElement>(`[data-id="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
@@ -831,10 +839,13 @@ function drawCanvas(): void {
 }
 function drawCard(c: Card): HTMLElement {
   const { edit } = c, lidded = edit && c.key !== "cover" && !c.key.startsWith("frame:"), pickBar = bandPick(plan, c.band), chosen = now === pickBar || (c.band !== undefined && now === `bars:${c.band}`); // ページの上に、直せる枠を重ねる
-  const el = h("div", { className: `card${now !== undefined && c.pick === framed_(now) ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key },
+  const leaf = h("div", { className: "leaf" }), was = c.key.startsWith("old:");
+  const el = h("div", { className: `card${now !== undefined && c.pick === framed_(now) ? (c.from && c.from.at !== nth ? " is-same" : " is-now") : ""}`, "data-key": c.key }, leaf,
     h("button", { type: "button", className: "card-name", onclick: () => { if (c.from) { nth = c.from.at; choose(c.pick); const p = places(text()).filter((p) => p.name === c.from!.name)[nth]; if (p && hasPen()) toText(p.from); } else choose(c.pick); } }, c.title, c.from && h("small", {}, "セクション"), !c.from && c.pick === "default" && h("small", {}, "デフォルト")), h("div", { className: "sheet-box" }, c.el));
   Object.assign(el.style, { left: `${c.box.x}px`, top: `${c.box.y}px`, width: `${c.box.width}px`, height: `${c.box.height}px` });
   const at = (b: HTMLElement, box: Box) => Object.assign(b.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+  at(leaf, c.leaf);
+  Object.assign((el.querySelector(".card-name") as HTMLElement).style, { left: `${c.leaf.x}px`, bottom: `calc(100% + ${-c.leaf.y}px)` });
   c.zones.forEach((z, i) => {
     const key = `${c.key}/${i}`, id = zoneId(c, z), b = h("button", { type: "button", tabIndex: -1, "data-id": key, className: `zone${now === id ? " is-now" : ""}${anchor === key && now === id ? " is-anchor" : ""}`, "aria-label": `${DESIGNS[z.what]}: ${z.text}`, onclick: (e: MouseEvent) => {
       const y = desk.at(e).y - c.box.y, row = e.detail ? z.rows.find((r) => y >= r.y && y < r.y + r.height) : undefined;
@@ -853,8 +864,8 @@ function drawCard(c: Card): HTMLElement {
   if (c.bars) for (const where of ["header", "footer"] as const) { // 印刷するときに、用紙の余白に入る文字
     const bar = c.bars[where], said = (["left", "center", "right"] as const).map((k) => bar[k].replaceAll("{{page}}", "1").replaceAll("{{pages}}", "n"));
     if (!said.some(Boolean)) continue;
-    el.append(h("button", { type: "button", tabIndex: -1, className: `print is-${where}${chosen ? " is-now" : ""}`, title: `${where === "header" ? "ヘッダー" : "フッター"}（印刷時に、用紙の${where === "header" ? "上" : "下"}に出力）`, "aria-label": `${where === "header" ? "ヘッダー" : "フッター"}: ${said.filter(Boolean).join("、")}`, onclick: () => choose(pickBar) }, said.map((t) => h("span", {}, t))));
-    if (where === "header") el.classList.add("has-header");
+    const b = h("button", { type: "button", tabIndex: -1, className: `print is-${where}${chosen && !was ? " is-now" : ""}`, title: `${where === "header" ? "ヘッダー" : "フッター"}（印刷時に、用紙の${where === "header" ? "上" : "下"}に出力）`, "aria-label": `${where === "header" ? "ヘッダー" : "フッター"}: ${said.filter(Boolean).join("、")}`, onclick: () => choose(was ? c.pick : pickBar) }, said.map((t) => h("span", {}, t)));
+    at(b, c[where]); el.append(b);
   }
   if (edit) {
     if (lidded) {
@@ -892,18 +903,15 @@ function boxOf(id: Picked): Box | undefined {
   if (id === "frame" || id.startsWith("bars:")) { // 上の余白の文字から、枠の下まで
     const name = id === "frame" ? undefined : id.slice(5), sheet = frameFor(plan, name)?.sheet, mine = cards.filter((c) => c.bars && (name === undefined ? bandPick(plan, c.band) === "frame" : c.band === name));
     const c = (name === undefined ? undefined : mine.find((c) => c.from?.at === nth) ?? mine[0]) ?? cards.find((c) => c.edit?.index === sheet && c.key !== "cover") ?? mine.find((c) => c.key !== "cover") ?? mine[0];
-    const up = c?.bars && Object.values(c.bars.header).some(Boolean) ? 30 : 0;
+    const up = c?.bars && Object.values(c.bars.header).some(Boolean) ? -c.header.y : 0;
     return c && on(c, { x: 0, y: -up, width: c.box.width, height: up + (c.top?.high || (c.edit && c.key !== "cover" ? c.edit.high : 0) || 24) });
   }
   id = framed_(id);
   const c = cards.find((c) => c.pick === id && (!c.from || c.from.at === nth)) ?? cards.find((c) => c.pick === id);
   return c && { ...c.box };
 }
-/** ページに、用紙の外へ出るヘッダーとフッターも入れた範囲 */
-function whole(c: Card): Box {
-  const has = (b?: { left: string; center: string; right: string }) => (b && (b.left || b.center || b.right) ? 30 : 0), up = has(c.bars?.header);
-  return { ...c.box, y: c.box.y - up, height: c.box.height + up + has(c.bars?.footer) };
-}
+/** 余白まで入れた用紙の範囲 */
+function whole(c: Card): Box { return { ...c.leaf, x: c.box.x + c.leaf.x, y: c.box.y + c.leaf.y }; }
 /** 見えていなければ、見える所へ動かす。ページは、上の端が見えるようにする */
 function reveal(id: Picked): void {
   const b = boxOf(id);
@@ -917,7 +925,7 @@ let waiting = false;
 function first(): void {
   waiting = !canvas.clientWidth;
   const c = cards[0];
-  if (c) desk.show(narrow.matches ? { ...whole(c), height: Math.min(c.box.height, c.box.width * 1.2) } : whole(c), "fit", false);
+  if (c) desk.show(narrow.matches ? { ...whole(c), height: Math.min(c.leaf.height, c.leaf.width * 1.2) } : whole(c), "fit", false);
 }
 function fitAll(): void {
   if (!cards.length) return;
@@ -1159,7 +1167,7 @@ const api: Desk = {
     if (narrow.matches) sheetOpen = undefined;
     draw();
     const c = cards.find((c) => c.key === `old:${plan.body}`) ?? cards.find((c) => c.key.startsWith("old:") && c.key !== `old:${plan.cover}`) ?? cards.find((c) => c.key.startsWith("old:"));
-    if (c) requestAnimationFrame(() => desk.show({ ...c.box, height: Math.min(c.box.height, c.box.width) }, "fit"));
+    if (c) requestAnimationFrame(() => desk.show({ ...whole(c), height: Math.min(c.leaf.height, c.leaf.width) }, "fit"));
   },
   pickImage: chooseImage,
   changedView: () => drawSide(),
@@ -1425,10 +1433,11 @@ function drawTree(): void {
     for (const k of key.startsWith("bar/") ? [foldOf(key.slice(4)), key] : now === "frame" || now?.startsWith("bars:") ? [foldOf(now)] : [key]) if (k) unfold(k, true); }
   const design = (name?: string) => (name === undefined ? (["h1", "h2", "h3", "body", "table"] as const) : designsOf(name)).map((what) => row(name === undefined ? what : `look:${what}:${name}`, DESIGNS[what], what === "table" ? "grid" : "text", { deep: true, note: name !== undefined && designOf(looks[name], what) ? "変更あり" : undefined }));
   /** 折り畳める行。key は、覚えておく名前 */
-  const foldable = (key: string, name: string, ic: Icon, over: Parameters<typeof row>[3], kids: HTMLElement[], id: Picked = key) => {
+  const foldable = (key: string, name: string, ic: Icon, over: Parameters<typeof row>[3], kids: HTMLElement[], id: Picked = key, top = false) => {
     const is = unfolded.has(key), li = row(id, name, ic, over);
     li.classList.add("is-fold");
-    li.prepend(kids.length ? h("button", { type: "button", className: "fold", "data-go": `fold/${key}`, "aria-expanded": String(is), "aria-label": `${name}の中を${is ? "閉じる" : "開く"}`, onclick: () => { unfold(key, !is); drawTree(); } }, icon("fold")) : h("span", { className: "fold" }));
+    const arrow = kids.length ? h("button", { type: "button", className: "fold", "data-go": `fold/${key}`, "aria-expanded": String(is), "aria-label": `${name}の中を${is ? "閉じる" : "開く"}`, onclick: () => { unfold(key, !is); drawTree(); } }, icon("fold")) : h("span", { className: "fold" });
+    if (top) { li.classList.add("is-top"); if (kids.length) li.append(arrow); } else li.prepend(arrow); // テーマ全体や YAML と並ぶ行は、名前の位置をそろえ、矢印を右に置く
     return [li, ...(is ? kids : [])];
   };
   /** セクションのヘッダーフッター。自分の枠を持っていれば、中のパーツも出す */
@@ -1454,7 +1463,7 @@ function drawTree(): void {
       ...foldable("assets", "アセット", "image", { note: pics.length ? `${pics.length}` : "なし", now: aside === "assets" && asset === undefined, go: () => (aside === "assets" && asset !== undefined ? showAsset() : show("assets")) }, pics.map(({ name, note, el, part }) => {
         const is = part ? !aside && now === part : aside === "assets" && asset === name;
         return h("li", { className: `is-deep is-asset${is ? " is-now" : ""}` }, h("button", { type: "button", className: "go", title: name, "data-go": `asset/${part ?? name}`, onclick: () => (part ? choose(part, true) : showAsset(name)) }, h("i", {}, el ?? icon("image")), h("span", {}, name), note && h("em", {}, note)));
-      }))),
+      }), undefined, true)),
     h("section", {}, h("div", { className: "bar" }, h("h2", {}, "セクション"), all), h("ul", {},
       ...foldable("cover", "表紙", "page", { off: plan.cover < 0, on: base && on("cover", "表紙", plan.cover >= 0) }, plan.cover >= 0 ? [...band("cover"), ...inside(plan.cover)] : []),
       ...foldable("history", "変更履歴", "list", { off: !history.use, on: on("history", "変更履歴", history.use) }, history.use ? [...band("revisions"), ...design("revisions")] : []),
@@ -1621,16 +1630,4 @@ new MutationObserver(() => drawRulers()).observe(document.documentElement, { att
 // スマホで文字を打つ間は、キーボードに隠れない高さに縮める
 visualViewport?.addEventListener("resize", () => $("work").style.setProperty("--high", `${visualViewport!.height}px`));
 const given = takeHandoff();
-if (given) void receive(given); else { drawHome(); void prototype(); }
-/** 試作だけのもの。見本の仕様書を、すぐに開く */
-async function prototype(): Promise<void> {
-  ({ form, plan } = await scratch(starts_[0]!, side));
-  const green = "1F6B5C", screen = structuredClone(presetOf("screen")!.look); // セクションごとに変えられることが、開いてすぐ分かるように
-  setDesign(screen, "h1", { fill: green }); setDesign(screen, "table", { headFill: green });
-  looksOf(plan).screen = screen;
-  source = "試作の見本です";
-  start({ manual: {}, own: sampleText, doc: true });
-  if (!narrow.matches) setView("canvas");
-  const ready = (go: () => void): void => { if (shown) go(); else setTimeout(() => ready(go), 60); };
-  ready(() => setTimeout(() => { choose(narrow.matches ? undefined : "section:screen"); const c = cards.find((c) => c.pick === "section:screen"); if (c) desk.show(whole(c), "fit", false); }, 200));
-}
+if (given) void receive(given); else { drawHome(); }

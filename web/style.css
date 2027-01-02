@@ -287,8 +287,9 @@ body.is-work > main { width: auto; }
 .card-name { position: absolute; left: 0; bottom: 100%; padding: 4px 6px 4px 0; transform-origin: 0 100%; transform: scale(calc(1 / var(--k, 1))); max-width: calc(100% * var(--k, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .card-name:hover, .card.is-now > .card-name { color: var(--pick); }
 .card.is-now > .card-name { font-weight: 700; }
-.sheet-box { position: absolute; inset: 0; box-shadow: 0 1px 4px rgb(12 34 54 / .2); background: #fff; }
-.card.is-now > .sheet-box::after { content: ""; position: absolute; inset: 0; outline: calc(2px / var(--k, 1)) solid #1f6fb2; }
+.leaf { position: absolute; background: #fff; box-shadow: 0 1px 4px rgb(12 34 54 / .2); }
+.sheet-box { position: absolute; inset: 0; }
+.card.is-now > .leaf { outline: calc(2px / var(--k, 1)) solid #1f6fb2; }
 .lid { position: absolute; overflow: hidden; cursor: default; }
 .lid::after { content: ""; position: absolute; inset: 0; }
 .lid:hover::after { outline: calc(1px / var(--k, 1)) solid #1f6fb2; outline-offset: calc(-1px / var(--k, 1)); }
@@ -434,7 +435,8 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 #tree button.fold { cursor: pointer; }
 #tree .fold svg { width: 12px; height: 12px; stroke-width: 1.8; }
 #tree .fold[aria-expanded=true] svg { transform: rotate(90deg); }
-#tree .is-fold .go { padding-left: 2px; }
+#tree .is-fold:not(.is-top) .go { padding-left: 2px; }
+#tree .is-top .fold { padding: 0 6px 0 0; }
 .fixed { list-style: none; margin-top: 8px; border: 1px solid var(--line); border-radius: 3px; }
 .fixed li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
 .fixed li + li { border-top: 1px solid var(--rule); }
@@ -473,7 +475,7 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 .places button:hover { background: var(--soft); }
 .places [aria-current] { font-weight: 700; background: var(--head); box-shadow: inset 3px 0 var(--pick); }
 .card-name small { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--muted); }
-.card.is-same > .sheet-box::after { content: ""; position: absolute; inset: 0; outline: calc(2px / var(--k, 1)) dashed #1f6fb2; }
+.card.is-same > .leaf { outline: calc(2px / var(--k, 1)) dashed #1f6fb2; }
 .md-back .in-section { box-shadow: -12px 0 var(--paper), -14px 0 var(--pick); }
 .md-back .is-tag { color: var(--focus); background: var(--head); box-shadow: -12px 0 var(--head), -14px 0 var(--pick), 12px 0 var(--head); }
 
@@ -628,15 +630,12 @@ details[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px)
 @media (prefers-reduced-motion: reduce) { .switch i { transition: none; } .md-back .is-hit { animation: none; } }
 
 /* ヘッダーフッター。用紙の余白に印刷する文字は、紙の外に出す */
-.print { position: absolute; left: 0; right: 0; display: grid; align-items: center; height: 24px; padding: 0 2px; font: 12px/22px var(--gothic); color: var(--muted); background: none; border: 1px dashed transparent; border-radius: 2px; cursor: default; }
-.print.is-header { bottom: calc(100% + 4px); }
-.print.is-footer { top: calc(100% + 4px); }
+.print { position: absolute; display: grid; align-items: center; padding: 0 2px; font: 12px/22px var(--gothic); color: #444; color-scheme: light only; background: none; border: 1px dashed transparent; border-radius: 2px; cursor: default; }
 .print span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } /* Excel と同じで、3か所とも用紙の幅いっぱいまで使える */
 .print span:nth-child(2) { text-align: center; }
 .print span:nth-child(3) { text-align: right; }
 .print:hover { border-color: #1f6fb2; color: #1f6fb2; }
 .print.is-now { border: 1px solid #1f6fb2; color: #1f6fb2; background: rgb(31 111 178 / .08); }
-.card.has-header > .card-name { bottom: calc(100% + 30px); }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #work .modes button { display: grid; gap: 1px; padding: 8px 4px; text-align: center; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .modes strong { font-size: 13px; }

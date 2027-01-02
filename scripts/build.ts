@@ -13,7 +13,7 @@ const root = join(import.meta.dirname, "..");
 const single = process.argv.indexOf("--single");
 const options: BuildOptions = {
   absWorkingDir: root, bundle: true, minify: true, write: false, legalComments: "none", charset: "utf8",
-  target: ["es2023", "safari16.4"], loader: { ".xlsx": "binary", ".yaml": "text", ".md": "text" }, metafile: true, logLevel: "warning",
+  target: ["es2023", "safari16.4"], loader: { ".xlsx": "binary", ".yaml": "text" }, metafile: true, logLevel: "warning",
 };
 const [main, mode, css] = await Promise.all([
   // 図を描く部品(Mermaid)は大きいので、分けておき、図のある原稿のときだけ読み込む。1枚の HTML にするときは分けられない
@@ -34,8 +34,7 @@ const licenses = await licenseText();
 if (single > 0) {
   const inline = (js: string) => js.replaceAll("</script", "<\\/script").replaceAll("\uFFFD", "\\uFFFD");
   let page = swap(html, /<!-- お客様の様式を[^]*?form-action 'none'">\n/, "");
-  page = swap(page, /<title>[^<]*<\/title>/, "<title>Masugrid Studio 試作（セクションの追加と設定）</title>");
-  page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="Masugrid Studio に、名前付きセクションの追加と設定の画面を足した試作です。用語集、画面定義、別紙などのページを原稿に追加し、表の列の幅、見出し番号、目次への掲載、色をセクションごとに設定して、仕上がりを同じ画面で確認できます。">`);
+  page = swap(page, "</title>", `</title>\n<meta name="claude:search" content="Masugrid Studio の試作です。Markdown で仕様書を書き、表紙、見出し、表の見た目を同じ画面で編集して、Excel 方眼紙にエクスポートします。テーマだけを作ることも、Excel の様式をインポートすることもできます。">`);
   page = swap(page, '<script src="mode.js"></script>', `<script>${inline(text(mode))}</script>`);
   page = swap(page, '<link rel="stylesheet" href="style.css">', `<style>${text(css)}</style>`);
   page = swap(page, '<script type="module" src="main.js"></script>', `<script type="module">${inline(text(main))}</script>`);

@@ -7,7 +7,7 @@ import { convert } from "../masugrid/src/index.ts";
 import { build, TEMPLATE } from "../src/build.ts";
 import { guess, items, type Plan } from "../src/guess.ts";
 import { byStudio } from "../src/manuscript.ts";
-import { areaOf, current, expand, freeSpot, lift, overlap, pagePx, type TextPart } from "../src/parts.ts";
+import { areaOf, current, expand, freeSpot, leafOf, lift, overlap, pagePx, type TextPart } from "../src/parts.ts";
 import { readForm, sum, type Form } from "../src/read.ts";
 import { mainColor, recolor, scratch, STARTS, turn, type Orientation } from "../src/scratch.ts";
 
@@ -85,4 +85,17 @@ for (const [name, a, b] of [["横", "portrait", "landscape"], ["縦", "landscape
     for (const p of plan.parts.filter((x) => x.sheet === 0)) assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= sum(s.colPx) && p.y + p.height <= sum(s.rowPx), `${id} ${p.id}`);
     assert.deepEqual((await run(next, plan)).kit.lost, [], id);
   }
+});
+
+test("ヘッダーとフッターの帯は、用紙の中の余白に入り、セルに重ならない", () => {
+  const colPx = Array.from({ length: 40 }, () => 20), tall = { width: 800, height: 1100 };
+  for (const [margins, orientation] of [[{ left: 0.5, right: 0.5, top: 0.8, bottom: 0.7 }, "portrait"], [{ left: 1, right: 0.4, top: 0.4, bottom: 0.3 }, "landscape"], [undefined, "portrait"]] as const) {
+    const { leaf, header, footer } = leafOf({ colPx, paper: 9, orientation, ...(margins && { margins }) }, tall);
+    assert.ok(leaf.x < 0 && leaf.x + leaf.width > tall.width, "左右に余白がある");
+    assert.ok(header.y >= leaf.y && header.y + header.height <= 0, `ヘッダー ${header.y}`);
+    assert.ok(footer.y >= tall.height && footer.y + footer.height <= leaf.y + leaf.height + 0.01, `フッター ${footer.y}`);
+  }
+  // 中身が1ページに満たなければ、用紙は A4 の形になる
+  const { leaf } = leafOf({ colPx, paper: 9, orientation: "portrait", margins: { left: 0.5, right: 0.5, top: 0.8, bottom: 0.7 } }, { width: 800, height: 300 });
+  assert.ok(Math.abs(leaf.height / leaf.width - 11.69 / 8.27) < 0.001);
 });
