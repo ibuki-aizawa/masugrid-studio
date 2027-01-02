@@ -399,7 +399,7 @@ function output(d: Desk): HTMLElement[] {
     h("div", { className: "row" }, h("button", { type: "button", className: "button", id: "post-open", disabled: !kit, "aria-haspopup": "dialog", onclick: () => openPost(form, plan, kit!, d.post) }, "ギャラリーに投稿"))];
   const usage = [h("p", { className: "hint" }, "プレイグラウンドで、原稿と一緒に theme.yaml と template.xlsx を選びます。CLI では、次のように使います。"),
     h("pre", { className: "code", tabIndex: 0 }, `masugrid spec.md --theme ${/[\s&;|<>()$`"'\\]/.test(base) ? `"${base}/theme.yaml"` : `${base}/theme.yaml`}`),
-    plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.2.0 ではまだ使えません。その次の版から使えます。")];
+    plan.look.history.use && (plan.look.history.columns || plan.look.history.rows > 0) && h("p", { className: "hint" }, "変更履歴の列や行数を変えたテーマは、npm の 0.3.0 以上で使えます。")];
   const yaml = h("pre", { className: "code", tabIndex: 0 }, kit?.theme ?? "");
   if (d.doc) return [
     head("エクスポート", `「${d.name}」を、いまの原稿と見た目で出力します`, close),

@@ -68,7 +68,7 @@ export function galleryEntry(form: Form, plan: Plan, data: Json, name: string): 
   }
 
   const diff = differ(theme, base);
-  if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、CLI で使う人には、npm の 0.2.0 の次の版が要ります。");
+  if (isMap(diff.revisions)) needs.push("変更履歴の列や行数を変えたので、CLI で使う人には、npm の 0.3.0 以上が要ります。");
   return { yaml: write({ name: theme.name, extends: parent, ...diff }), left, needs, words: wordsOf(diff) };
 }
 
